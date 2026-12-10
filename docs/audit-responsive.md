@@ -15,3 +15,5 @@ L’interface adopte une colonne par défaut. Le menu mobile ouvre les liens en 
 - Audit axe-core automatisé WCAG A et AA sur les deux profils Chromium. L’émulation ne remplace pas l’essai sur un appareil physique.
 - L’image d’accueil de 480 px pèse 34 100 octets. Sur un écran de 390 px à densité 3, Chromium sélectionne la variante de 1 152 px (132 994 octets) au lieu du fichier de 1 440 px (242 514 octets), soit environ 45 % de moins pour cette image. Images des services en chargement différé.
 - Les captures sont disponibles aux huit largeurs, avec un état supplémentaire du menu ouvert en créole haïtien.
+
+Sur trois chargements locaux à cache désactivé, sur un profil de 390 px à densité 3, avec 1,6 Mbit/s, 150 ms de latence et un processeur simulé quatre fois plus lent, le préchargement des polices latines a ramené le CLS de 0,182 à 0,000 sur les trois essais. Le LCP médian après correction a été de 2,42 s. Ces mesures décrivent le profil de test, pas les performances de tous les appareils ou réseaux.
