@@ -13,7 +13,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/shenyderj2000-bit/kous-pam.git"
+    "url": "git+https://github.com/richesman25-beep/kous-pam.git"
   },
   "type": "module",
   "dependencies": {

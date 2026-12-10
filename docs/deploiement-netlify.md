@@ -4,7 +4,7 @@ Le lot 1 sert un site statique à la racine. Aucune variable secrète, fonction 
 
 ## Depuis GitHub
 
-Après autorisation de publication et une fois la branche `main` accessible, choisir **Add new project → Import an existing project** dans Netlify, sélectionner GitHub puis `shenyderj2000-bit/kous-pam`. Vérifier la branche `main`, conserver le répertoire de base vide, la commande `npm run build` et le dossier de publication `dist`. Aucune variable n’est nécessaire. Le projet reste sur le domaine Netlify tant que le domaine personnalisé et son DNS ne sont pas validés.
+Après autorisation de publication et une fois la branche `main` accessible, choisir **Add new project → Import an existing project** dans Netlify, sélectionner GitHub puis `richesman25-beep/kous-pam`. Vérifier la branche `main`, conserver le répertoire de base vide, la commande `npm run build` et le dossier de publication `dist`. Aucune variable n’est nécessaire. Le projet reste sur le domaine Netlify tant que le domaine personnalisé et son DNS ne sont pas validés.
 
 ## Depuis une archive
 
