@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useState } from 'react';
+import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/manrope';
@@ -19,16 +19,22 @@ function readLanguage(): Language {
 function Brand() {
   return (
     <a className="brand" href="#accueil" aria-label="KousPam">
-      <img src="/assets/logo-kouspam-nav.webp" alt="" width="56" height="56" />
-      <span>
-        Kous<span>Pam</span>
-      </span>
+      <img
+        src="/assets/logo-kouspam-nav.webp"
+        srcSet="/assets/logo-kouspam-nav.webp 112w, /assets/logo-kouspam-hd.webp 240w"
+        sizes="(min-width: 56rem) 96px, 80px"
+        alt=""
+        width="80"
+        height="80"
+      />
     </a>
   );
 }
 
 function App() {
   const [language, setLanguage] = useState(readLanguage);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const copy = content[language];
 
   useEffect(() => {
@@ -45,14 +51,17 @@ function App() {
       <a className="skip" href="#accueil">
         {copy.skip}
       </a>
-      <header className="site-header">
+      <header
+        className="site-header"
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && menuOpen) {
+            setMenuOpen(false);
+            menuButton.current?.focus();
+          }
+        }}
+      >
         <div className="shell header-layout">
           <Brand />
-          <nav aria-label={copy.navigation}>
-            <a href="#services">{copy.services}</a>
-            <a href="#fonctionnement">{copy.how}</a>
-            <a href="#chauffeur">{copy.driver}</a>
-          </nav>
           <div className="languages" role="group" aria-label={copy.language}>
             <button
               type="button"
@@ -73,6 +82,38 @@ function App() {
               HT
             </button>
           </div>
+          <button
+            className="menu-toggle"
+            type="button"
+            ref={menuButton}
+            aria-label={menuOpen ? copy.closeMenu : copy.openMenu}
+            aria-expanded={menuOpen}
+            aria-controls="site-navigation"
+            onClick={() => setMenuOpen(!menuOpen)}
+          >
+            <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+              <path d={menuOpen ? 'M6 6l12 12M18 6L6 18' : 'M4 8h16M4 16h16'} />
+            </svg>
+          </button>
+          <nav
+            className="site-navigation"
+            id="site-navigation"
+            aria-label={copy.navigation}
+            data-open={menuOpen}
+          >
+            <a href="#services" onClick={() => setMenuOpen(false)}>
+              {copy.services}
+            </a>
+            <a href="#fonctionnement" onClick={() => setMenuOpen(false)}>
+              {copy.how}
+            </a>
+            <a href="#chauffeur" onClick={() => setMenuOpen(false)}>
+              {copy.driver}
+            </a>
+            <a href="#aide" onClick={() => setMenuOpen(false)}>
+              {copy.help}
+            </a>
+          </nav>
         </div>
       </header>
       <main id="accueil" tabIndex={-1}>
@@ -86,27 +127,27 @@ function App() {
                 {copy.headline} <span>{copy.place}</span>
               </h1>
               <p className="intro">{copy.intro}</p>
-              <div className="actions">
-                <ActionLink href="#services">{copy.explore}</ActionLink>
-                <ActionLink href="#chauffeur" variant="outline">
-                  {copy.driver}
-                </ActionLink>
-              </div>
             </div>
             <img
               className="hero-image"
               src="/assets/hero.webp"
-              srcSet="/assets/hero-small.webp 480w, /assets/hero-medium.webp 768w, /assets/hero.webp 1440w"
-              sizes="(min-width: 78rem) 700px, (min-width: 56rem) 55vw, calc(100vw - 40px)"
+              srcSet="/assets/hero-small.webp 480w, /assets/hero-medium.webp 768w, /assets/hero-mobile-hd.webp 1152w, /assets/hero.webp 1440w"
+              sizes="(min-width: 78rem) 680px, (min-width: 56rem) 54vw, calc(100vw - 32px)"
               width="1440"
               height="960"
               alt={copy.photo}
               fetchPriority="high"
             />
+            <div className="actions">
+              <ActionLink href="#services">{copy.explore}</ActionLink>
+              <ActionLink href="#chauffeur" variant="outline">
+                {copy.driver}
+              </ActionLink>
+            </div>
           </div>
         </section>
 
-        <section className="shell section services" id="services">
+        <section className="shell section services" id="services" tabIndex={-1}>
           <h2>{copy.services}</h2>
           <div className="offerings">
             {copy.offerings.map((offering) => (
@@ -114,7 +155,7 @@ function App() {
                 <img
                   src={`/assets/${offering.id}.webp`}
                   srcSet={`/assets/${offering.id}-small.webp 440w, /assets/${offering.id}.webp 800w`}
-                  sizes="(min-width: 78rem) 580px, (min-width: 42rem) 46vw, calc(100vw - 40px)"
+                  sizes="(min-width: 78rem) 580px, (min-width: 44rem) 46vw, calc(100vw - 32px)"
                   width="800"
                   height="533"
                   alt={offering.alt}
@@ -130,14 +171,19 @@ function App() {
           </div>
         </section>
 
-        <section className="workflow" id="fonctionnement">
+        <section className="workflow" id="fonctionnement" tabIndex={-1}>
           <div className="shell section">
             <h2>{copy.how}</h2>
-            <ol className="steps">
-              {copy.steps.map(([title, detail]) => (
+            <ol className="steps" role="list">
+              {copy.steps.map(([title, detail], index) => (
                 <li key={title}>
-                  <h3>{title}</h3>
-                  <p>{detail}</p>
+                  <span className="step-number" aria-hidden="true">
+                    {index + 1}
+                  </span>
+                  <div>
+                    <h3>{title}</h3>
+                    <p>{detail}</p>
+                  </div>
                 </li>
               ))}
             </ol>
@@ -145,14 +191,14 @@ function App() {
           </div>
         </section>
 
-        <section className="shell section driver" id="chauffeur">
+        <section className="shell section driver" id="chauffeur" tabIndex={-1}>
           <div className="driver-panel">
             <h2>{copy.driverTitle}</h2>
             <p>{copy.driverDetail}</p>
           </div>
         </section>
 
-        <section className="shell section help" id="aide">
+        <section className="shell section help" id="aide" tabIndex={-1}>
           <h2>{copy.help}</h2>
           <details>
             <summary>{copy.helpQuestion}</summary>

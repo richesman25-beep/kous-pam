@@ -4,6 +4,8 @@ export const content = {
   fr: {
     skip: 'Aller au contenu',
     navigation: 'Navigation principale',
+    openMenu: 'Ouvrir le menu',
+    closeMenu: 'Fermer le menu',
     language: 'Langue du site',
     services: 'Nos services',
     how: 'Comment ça marche',
@@ -65,6 +67,8 @@ export const content = {
   ht: {
     skip: 'Ale nan kontni an',
     navigation: 'Navigasyon prensipal',
+    openMenu: 'Louvri meni an',
+    closeMenu: 'Fèmen meni an',
     language: 'Lang sit la',
     services: 'Sèvis nou yo',
     how: 'Kijan sa fonksyone',
