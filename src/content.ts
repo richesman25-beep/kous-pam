@@ -10,7 +10,8 @@ export const content = {
     driver: 'Devenir chauffeur',
     help: 'Aide',
     tagline: 'Kous ou, chwa ou.',
-    headline: 'La mobilité pensée pour Haïti.',
+    headline: 'La mobilité pensée pour',
+    place: 'Haïti.',
     intro:
       'KousPam prépare un service de réservation de motos et de taxis pour vos déplacements du quotidien en Haïti.',
     explore: 'Découvrir Moto et Taxi',
@@ -19,12 +20,14 @@ export const content = {
     offerings: [
       {
         name: 'KousPam Moto',
-        title: 'Vos déplacements à moto',
+        id: 'moto',
+        alt: 'Moto urbaine noire avec un réservoir vert',
         detail: 'Pour les trajets du quotidien en moto-taxi.',
       },
       {
         name: 'KousPam Taxi',
-        title: 'Vos déplacements en voiture',
+        id: 'taxi',
+        alt: 'Voiture blanche avec un panneau de taxi jaune',
         detail: 'Pour voyager assis en voiture, seul ou accompagné.',
       },
     ],
@@ -45,8 +48,7 @@ export const content = {
     driverTitle: 'Conduire avec KousPam',
     driverDetail:
       'Les inscriptions chauffeurs ouvriront lors d’une phase ultérieure. Les conditions et pièces à fournir seront présentées avant l’inscription.',
-    status:
-      'Les réservations et la création de comptes ouvriront après la phase pilote et la validation du lancement.',
+    status: 'Les comptes et les réservations sont en préparation.',
     helpQuestion: 'Puis-je réserver une course ?',
     helpAnswer:
       'La plateforme est en préparation. Cette vitrine présente les deux services prévus.',
@@ -69,7 +71,8 @@ export const content = {
     driver: 'Vin chofè',
     help: 'Èd',
     tagline: 'Kous ou, chwa ou.',
-    headline: 'Mobilite ki fèt pou Ayiti.',
+    headline: 'Mobilite ki fèt pou',
+    place: 'Ayiti.',
     intro:
       'KousPam ap prepare yon sèvis pou rezève moto ak taksi pou deplasman w chak jou ann Ayiti.',
     explore: 'Dekouvri Moto ak Taxi',
@@ -78,12 +81,14 @@ export const content = {
     offerings: [
       {
         name: 'KousPam Moto',
-        title: 'Deplase ak moto',
+        id: 'moto',
+        alt: 'Moto nwa pou vil la, ak yon rezèvwa vèt',
         detail: 'Pou kous ou fè chak jou nan moto-taksi.',
       },
       {
         name: 'KousPam Taxi',
-        title: 'Deplase ak machin',
+        id: 'taxi',
+        alt: 'Machin blan ak yon siy taksi jòn',
         detail: 'Pou vwayaje chita nan machin, poukont ou oswa ak lòt moun.',
       },
     ],
@@ -104,8 +109,7 @@ export const content = {
     driverTitle: 'Kondwi ak KousPam',
     driverDetail:
       'Enskripsyon chofè ap ouvri nan yon lòt faz. N ap prezante kondisyon yo ak dokiman w ap bezwen yo anvan enskripsyon.',
-    status:
-      'Rezèvasyon ak kreyasyon kont ap ouvri apre faz pilòt la, lè lansman an fin apwouve.',
+    status: 'Kreyasyon kont ak rezèvasyon ap prepare.',
     helpQuestion: 'Èske mwen ka rezève yon kous?',
     helpAnswer:
       'Platfòm nan ap prepare. Sit sa a prezante de sèvis k ap vini yo.',

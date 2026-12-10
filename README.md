@@ -25,10 +25,10 @@ npm test
 
 Avec un Chromium installé localement, renseigner `KOUSPAM_CHROMIUM_PATH` pour utiliser son exécutable. Le test démarre une prévisualisation de `dist/` sur le port 4173.
 
-Le site public est à la racine. Le choix de langue est mémorisé sur l’appareil. Le logo provient de l’annexe A, converti en WebP. L’illustration des véhicules et du paysage a été générée pour cette vitrine. Les polices sont auto-hébergées via les paquets Fontsource.
+Le site public est à la racine. Le choix de langue est mémorisé sur l’appareil. Le logo provient de l’annexe A, converti en WebP. Les illustrations des véhicules et du paysage ont été générées pour cette vitrine. Les polices sont auto-hébergées via les paquets Fontsource.
 
 ## Préproduction
 
 Installer avec `npm ci`, vérifier le projet et produire `dist/` avec `npm run build`. Servir le dossier sous HTTPS à la racine d’un hébergement statique. Conserver `index.html` et les ressources de `public/` en cache court et utiliser un cache long uniquement pour les fichiers versionnés par Vite. Configurer une politique de sécurité qui autorise les scripts, feuilles de style, images et polices du même domaine. Publication sur autorisation du propriétaire.
 
-Voir [l’analyse des 18 pages et le plan](docs/architecture.md).
+Voir [l’analyse des 18 pages et le plan](docs/architecture.md) et le [rapport du lot 1](docs/lot-1.md).
