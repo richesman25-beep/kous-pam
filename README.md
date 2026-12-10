@@ -32,3 +32,5 @@ Le site public est à la racine. Le choix de langue est mémorisé sur l’appar
 Installer avec `npm ci`, vérifier le projet et produire `dist/` avec `npm run build`. Servir le dossier sous HTTPS à la racine d’un hébergement statique. Conserver `index.html` et les ressources de `public/` en cache court et utiliser un cache long uniquement pour les fichiers versionnés par Vite. Configurer une politique de sécurité qui autorise les scripts, feuilles de style, images et polices du même domaine. Publication sur autorisation du propriétaire.
 
 Voir [l’analyse des 18 pages et le plan](docs/architecture.md) et le [rapport du lot 1](docs/lot-1.md).
+
+La configuration [Netlify](docs/deploiement-netlify.md) décrit l’import GitHub et la publication manuelle d’un build statique.
