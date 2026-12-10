@@ -1,0 +1,34 @@
+# KousPam
+
+**Kous ou, chwa ou.** Projet haïtien de réservation de motos-taxis et de taxis.
+
+Le lot 1 livre la vitrine bilingue et le socle technique. La création de comptes, les réservations et les opérations chauffeur font partie des lots suivants.
+
+## Démarrage
+
+Node.js 24 et npm sont nécessaires. La vitrine fonctionne sans variables d’environnement.
+
+```sh
+npm ci
+npm run dev
+```
+
+## Vérification
+
+```sh
+npm run lint
+npm run format:check
+npm run build
+npx playwright install chromium
+npm test
+```
+
+Avec un Chromium installé localement, renseigner `KOUSPAM_CHROMIUM_PATH` pour utiliser son exécutable. Le test démarre une prévisualisation de `dist/` sur le port 4173.
+
+Le site public est à la racine. Le choix de langue est mémorisé sur l’appareil. Le logo provient de l’annexe A, converti en WebP. L’illustration des véhicules et du paysage a été générée pour cette vitrine. Les polices sont auto-hébergées via les paquets Fontsource.
+
+## Préproduction
+
+Installer avec `npm ci`, vérifier le projet et produire `dist/` avec `npm run build`. Servir le dossier sous HTTPS à la racine d’un hébergement statique. Conserver `index.html` et les ressources de `public/` en cache court et utiliser un cache long uniquement pour les fichiers versionnés par Vite. Configurer une politique de sécurité qui autorise les scripts, feuilles de style, images et polices du même domaine. Publication sur autorisation du propriétaire.
+
+Voir [l’analyse des 18 pages et le plan](docs/architecture.md).
