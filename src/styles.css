@@ -174,7 +174,10 @@ summary:hover {
   border: 1px solid var(--line);
   border-radius: var(--radius);
 }
-.languages button {
+.languages a {
+  display: grid;
+  place-items: center;
+  text-decoration: none;
   min-width: 44px;
   min-height: 44px;
   border: 0;
@@ -184,10 +187,10 @@ summary:hover {
   font-weight: 750;
   cursor: pointer;
 }
-.languages button:hover {
+.languages a:hover {
   background: var(--green-pale);
 }
-.languages button[aria-pressed='true'] {
+.languages a[aria-current='page'] {
   color: var(--white);
   background: var(--ink);
   border-radius: calc(var(--radius) - 1px);
@@ -473,7 +476,60 @@ footer summary::marker {
     grid-row: span 2;
   }
   .footer-layout {
-    grid-template-columns: 1.15fr 0.5fr 1fr 1fr;
+    grid-template-columns: 1fr 1fr 1fr;
     gap: 1.5rem;
   }
+}
+
+.footer-navigation {
+  display: grid;
+  justify-items: start;
+}
+.public-document {
+  max-width: 50rem;
+  min-height: 55vh;
+}
+.public-document h1 {
+  max-width: 22ch;
+  font-size: clamp(2.35rem, 6vw, 4.4rem);
+}
+.public-document .intro {
+  color: var(--muted);
+  max-width: 62ch;
+}
+.public-document section {
+  margin-top: 2rem;
+  border-top: 1px solid var(--line);
+  padding-top: 1.2rem;
+}
+.public-document h2 {
+  font-size: clamp(1.35rem, 3vw, 1.85rem);
+  margin-bottom: 0.55rem;
+}
+.public-document ul {
+  padding-left: 1.25rem;
+}
+.public-document li + li {
+  margin-top: 0.4rem;
+}
+.public-header .header-layout {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.public-document a {
+  text-underline-offset: 0.2em;
+}
+
+.ad-slot {
+  min-height: 272px;
+  max-width: 48rem;
+  margin: 2rem auto;
+}
+.ad-slot p {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.ad-slot ins {
+  display: block;
+  width: 100%;
+  height: 250px;
 }

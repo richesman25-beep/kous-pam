@@ -48,7 +48,7 @@ test('persists the language and opens help with keyboard input', async ({
   ).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.locator('main')).toBeFocused();
-  await page.getByRole('button', { name: 'Kreyòl ayisyen' }).click();
+  await page.getByRole('link', { name: 'Kreyòl ayisyen' }).click();
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('lang', 'ht');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
@@ -62,7 +62,7 @@ test('persists the language and opens help with keyboard input', async ({
   await expect(
     page.getByText('Platfòm nan ap prepare.', { exact: false }),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'Français' }).click();
+  await page.getByRole('link', { name: 'Français' }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
 });
 
@@ -71,7 +71,7 @@ test('passes automated WCAG A and AA checks in both languages', async ({
 }) => {
   await page.goto('/');
   for (const language of ['Français', 'Kreyòl ayisyen']) {
-    await page.getByRole('button', { name: language }).click();
+    await page.getByRole('link', { name: language }).click();
     const result = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
       .analyze();
@@ -88,14 +88,14 @@ test('fits the responsive matrix in both languages', async ({ page }) => {
     'width=device-width, initial-scale=1.0',
   );
   for (const language of ['Français', 'Kreyòl ayisyen']) {
-    await page.getByRole('button', { name: language }).click();
+    await page.getByRole('link', { name: language }).click();
     for (const width of viewportWidths) {
       await page.setViewportSize({ width, height: 900 });
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBeLessThanOrEqual(width);
       for (const target of await page
-        .locator('.languages button, .menu-toggle:visible, .action')
+        .locator('.languages a, .menu-toggle:visible, .action')
         .all()) {
         const box = await target.boundingBox();
         expect(box?.height).toBeGreaterThanOrEqual(44);
@@ -120,7 +120,7 @@ test('opens and dismisses the mobile menu by touch and keyboard', async ({
   await page.keyboard.press('Escape');
   await expect(nav).toBeHidden();
   await expect(toggle).toBeFocused();
-  await page.getByRole('button', { name: 'Kreyòl ayisyen' }).tap();
+  await page.getByRole('link', { name: 'Kreyòl ayisyen' }).tap();
   await expect(toggle).toHaveAccessibleName('Louvri meni an');
   for (const [label, id] of [
     ['Sèvis nou yo', 'services'],
@@ -200,7 +200,7 @@ test('captures the delivery views', async ({ browser }, testInfo) => {
     const page = await context.newPage();
     await page.goto(new URL('/', testInfo.project.use.baseURL).href);
     if (view.mobile)
-      await page.getByRole('button', { name: 'Kreyòl ayisyen' }).click();
+      await page.getByRole('link', { name: 'Kreyòl ayisyen' }).click();
     for (const vehicle of await page.locator('.offering img').all()) {
       await vehicle.scrollIntoViewIfNeeded();
       await vehicle.evaluate((image: HTMLImageElement) => image.decode());

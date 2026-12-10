@@ -46,3 +46,9 @@
 | Zones pilotes, assurance, conditions légales et conservation des données | À valider avant collecte ou lancement                          |
 | Modèle de prix, règles d’annulation, abonnement et durée de gratuité     | À valider. Le montant historique de 1 USD reste une hypothèse. |
 | MonCash, NatCash, espèces, domaine et budget                             | À confirmer. Aucun débit activé.                               |
+
+## Extension permanente de monétisation
+
+Cette extension ajoute des pages publiques statiques en français et en créole, avec URLs de langue, canoniques réciproques, sitemap et données structurées. Le plan des huit lots et la séparation des espaces fonctionnels restent applicables. Le Magazine est éditorial et les brouillons sont exclus du déploiement. Le futur espace administrateur pourra rédiger et réviser des articles avec statuts brouillon, en révision et publié, droits séparés, contrôle de publication, historisation et traduction liée. Une publication ne rend jamais automatiquement un article éligible à la publicité.
+
+Les futures annonces sont limitées aux articles français publiés et validés, par liste de chemins exacts. Tous les autres chemins sont exclus. Le consentement provient d’une CMP validée et les annonces démarrent désactivées. Aucune donnée GPS, réservation, compte ou paiement n’est destinée aux services publicitaires. La CSP actuelle reste fermée aux scripts distants. Les objectifs de terrain sont LCP ≤ 2,5 s, CLS ≤ 0,1 et INP ≤ 200 ms au 75e percentile. Voir le [registre AdSense](adsense-readiness.md) pour la validation et la préparation de chaque mise en service.

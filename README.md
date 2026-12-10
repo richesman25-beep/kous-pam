@@ -34,3 +34,5 @@ Installer avec `npm ci`, vérifier le projet et produire `dist/` avec `npm run b
 Voir [l’analyse des 18 pages et le plan](docs/architecture.md) et le [rapport du lot 1](docs/lot-1.md).
 
 La configuration [Netlify](docs/deploiement-netlify.md) décrit l’import GitHub et la publication manuelle d’un build statique.
+
+Le build génère aussi les pages publiques bilingues, le Magazine, le sitemap et les pages d’erreur. Pour parcourir ces pages localement, exécuter `npm run build`, puis `npm run preview`. L’extension publicitaire et ses conditions de mise en service sont décrites dans la [préparation AdSense](docs/adsense-readiness.md).
