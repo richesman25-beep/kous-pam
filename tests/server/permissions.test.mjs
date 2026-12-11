@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import { PGlite } from '@electric-sql/pglite';
+
+const alice = 'ae0c253f-4ad6-4d72-b75b-3a068ccf19ff';
+const bob = '3384e78e-4eba-417f-81a3-b82494d1b2fe';
+const aliceSession = '57daf08e-431e-4339-9bd2-1ba89f508421';
+const bobSession = '6d4e2617-ba24-49ff-93d9-b3959477dada';
+
+test('enforces profile ownership, private roles and session revocation in PostgreSQL', async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`
+      create role anon;
+      create role authenticated;
+      create schema auth;
+      create table auth.users (id uuid primary key, raw_user_meta_data jsonb);
+      create table auth.sessions (id uuid primary key, user_id uuid not null references auth.users(id));
+      create function auth.jwt() returns jsonb language sql stable
+        as $$ select nullif(current_setting('request.jwt.claims', true), '')::jsonb $$;
+      create function auth.uid() returns uuid language sql stable
+        as $$ select (auth.jwt()->>'sub')::uuid $$;
+      insert into auth.users values ('${alice}', '{}');
+    `);
+    await db.exec(
+      await readFile('supabase/migrations/202612110001_accounts.sql', 'utf8'),
+    );
+    await db.exec(`
+      insert into auth.users values ('${bob}', '{"language":"ht","role":"admin"}');
+      insert into auth.sessions values ('${aliceSession}', '${alice}'), ('${bobSession}', '${bob}');
+      update public.kouspam_profiles set role='admin' where user_id='${alice}';
+      set role anon;
+    `);
+    await assert.rejects(
+      db.query('select * from public.kouspam_profile()'),
+      /permission denied/,
+    );
+    await db.exec('reset role; set role authenticated;');
+    const authenticate = (sub, session_id) =>
+      db.query("select set_config('request.jwt.claims', $1, false)", [
+        JSON.stringify({ sub, session_id, role: 'authenticated' }),
+      ]);
+    await authenticate(bob, bobSession);
+    const bobBefore = (await db.query('select * from public.kouspam_profile()'))
+      .rows[0];
+    assert.equal(bobBefore.role, 'passenger');
+    assert.equal(bobBefore.language, 'ht');
+    await assert.rejects(
+      db.query("update public.kouspam_profiles set role='admin'"),
+      /permission denied/,
+    );
+    await assert.rejects(
+      db.query('select * from public.kouspam_admin_users()'),
+      /Access denied/,
+    );
+    await assert.rejects(
+      db.query('select public.kouspam_session_user()'),
+      /permission denied/,
+    );
+    await db.query(
+      "select public.kouspam_update_profile('Bob', 'fr', '+50900000000')",
+    );
+    await db.query('select public.kouspam_request_driver()');
+    const bobAfter = (await db.query('select * from public.kouspam_profile()'))
+      .rows[0];
+    assert.equal(bobAfter.display_name, 'Bob');
+    assert.equal(bobAfter.phone, '+50900000000');
+    await assert.rejects(
+      db.query(
+        "select public.kouspam_update_profile('Bob', 'fr', '+33000000000')",
+      ),
+      /Invalid profile/,
+    );
+    assert.equal(bobAfter.driver_requested, true);
+    assert.equal(bobAfter.role, 'passenger');
+    await authenticate(alice, aliceSession);
+    const aliceRow = (await db.query('select * from public.kouspam_profile()'))
+      .rows[0];
+    assert.equal(aliceRow.display_name, '');
+    assert.equal(aliceRow.phone, null);
+    assert.equal(
+      'phone' in
+        (await db.query('select * from public.kouspam_admin_users()')).rows[0],
+      false,
+    );
+    const users = (await db.query('select * from public.kouspam_admin_users()'))
+      .rows;
+    assert.equal(users.length, 2);
+    const tail = (
+      await db.query('select * from public.kouspam_admin_users($1,$2)', [
+        users[0].created_at,
+        users[0].user_id,
+      ])
+    ).rows;
+    assert.equal(tail.length, 1);
+    await db.exec(
+      `reset role; delete from auth.sessions where id='${aliceSession}'; set role authenticated;`,
+    );
+    assert.deepEqual(
+      (await db.query('select * from public.kouspam_profile()')).rows,
+      [],
+    );
+    await assert.rejects(
+      db.query('select * from public.kouspam_admin_users()'),
+      /Access denied/,
+    );
+  } finally {
+    await db.close();
+  }
+});

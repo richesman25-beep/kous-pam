@@ -36,3 +36,5 @@ Voir [l’analyse des 18 pages et le plan](docs/architecture.md) et le [rapport 
 La configuration [Netlify](docs/deploiement-netlify.md) décrit l’import GitHub et la publication manuelle d’un build statique.
 
 Le build génère aussi les pages publiques bilingues, le Magazine, le sitemap et les pages d’erreur. Pour parcourir ces pages localement, exécuter `npm run build`, puis `npm run preview`. L’extension publicitaire et ses conditions de mise en service sont décrites dans la [préparation AdSense](docs/adsense-readiness.md).
+
+La branche de développement du lot 2 ajoute un espace de compte bilingue et une passerelle d’authentification de même origine. Les essais serveur et SQL se lancent avec `npm run test:accounts`. Les paramètres et la procédure de préproduction figurent dans le [guide des comptes](docs/lot-2-authentification.md).

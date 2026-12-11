@@ -1,0 +1,100 @@
+.account-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.account-page {
+  max-width: 36rem;
+}
+.account-page h1 {
+  max-width: 100%;
+  font-size: clamp(2.3rem, 6vw, 4rem);
+  margin: 0.9rem 0 1.2rem;
+}
+.account-page h2 {
+  font-size: 1.55rem;
+}
+.account-link {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  color: var(--green-ink);
+}
+.account-form {
+  display: grid;
+  gap: 1.1rem;
+  margin: 1.25rem 0;
+}
+.account-form label {
+  display: grid;
+  gap: 0.35rem;
+  font-weight: 650;
+}
+.account-form input,
+.account-form select {
+  font: inherit;
+  font-weight: 500;
+  min-height: 48px;
+  width: 100%;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid #667970;
+  border-radius: var(--radius);
+  background: var(--white);
+  color: var(--ink);
+}
+.account-form small {
+  color: var(--muted);
+}
+.account-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+.account-secondary {
+  border-color: var(--green-ink);
+  background: transparent;
+  color: var(--green-ink);
+  cursor: pointer;
+}
+.account-secondary:hover {
+  background: var(--green-pale);
+}
+.account-page button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+.account-error,
+.account-message {
+  padding: 0.7rem 0.9rem;
+  border-left: 3px solid;
+  margin-block: 1rem;
+}
+.account-error {
+  color: #8c2520;
+  background: #f8e9e6;
+}
+.account-message {
+  color: var(--green-ink);
+  background: var(--green-pale);
+}
+.account-panel {
+  border-top: 1px solid var(--line);
+  padding-block: 1rem;
+  margin-block: 1rem;
+}
+.account-panel button {
+  margin-top: 0.85rem;
+}
+.account-panel li {
+  overflow-wrap: anywhere;
+}
+.account-legal {
+  display: flex;
+  gap: 0.9rem;
+  flex-wrap: wrap;
+  background: transparent;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+  padding-top: 0.65rem;
+  margin-top: 1.5rem;
+}

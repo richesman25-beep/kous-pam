@@ -1,0 +1,286 @@
+import { URL } from 'node:url';
+
+const { Response, TextDecoder, TextEncoder, fetch, AbortSignal } = globalThis;
+
+const SESSION = '__Host-kouspam-session';
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const tokenPattern = /^[A-Za-z0-9._-]{16,8192}$/;
+const uuidPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+
+function sessionCookie(token, age) {
+  return `${SESSION}=${token}; Path=/; Max-Age=${age}; Secure; HttpOnly; SameSite=Strict`;
+}
+
+function response(status, data, cookie) {
+  const headers = {
+    'Cache-Control': 'private, no-store',
+    'X-Robots-Tag': 'noindex, nofollow',
+    'Referrer-Policy': 'no-referrer',
+    'X-Content-Type-Options': 'nosniff',
+  };
+  if (cookie) headers['Set-Cookie'] = cookie;
+  return Response.json(data, { status, headers });
+}
+
+function configuration(env) {
+  try {
+    const service = new URL(env.KOUSPAM_SUPABASE_URL);
+    const site = new URL(env.KOUSPAM_AUTH_ORIGIN);
+    const key = env.KOUSPAM_SUPABASE_PUBLIC_KEY;
+    if (
+      service.protocol === 'https:' &&
+      site.protocol === 'https:' &&
+      service.href === service.origin + '/' &&
+      site.href === site.origin + '/' &&
+      key?.startsWith('sb_publishable_')
+    )
+      return { service: service.origin, site: site.origin, key };
+  } catch {
+    // Keep the public site usable when no account service is configured.
+  }
+  return null;
+}
+
+async function readBody(request) {
+  const reader = request.body?.getReader();
+  if (!reader) throw new Error('Missing body');
+  const decoder = new TextDecoder();
+  let size = 0;
+  let raw = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > 4096) {
+      await reader.cancel();
+      throw new Error('Body limit');
+    }
+    raw += decoder.decode(value, { stream: true });
+  }
+  const value = JSON.parse(raw + decoder.decode());
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw new Error('Invalid body');
+  return value;
+}
+
+export async function handleAccount(request, env, call = fetch) {
+  if (request.method !== 'POST') return response(405, { error: 'request' });
+  const config = configuration(env);
+  if (!config) return response(503, { error: 'unavailable' });
+  if (
+    request.headers.get('origin') !== config.site ||
+    request.headers.get('content-type')?.split(';')[0] !== 'application/json'
+  ) {
+    return response(403, { error: 'request' });
+  }
+
+  let body;
+  try {
+    body = await readBody(request);
+  } catch {
+    return response(400, { error: 'request' });
+  }
+
+  const token = request.headers
+    .get('cookie')
+    ?.split(';')
+    .map((value) => value.trim())
+    .find((value) => value.startsWith(`${SESSION}=`))
+    ?.slice(SESSION.length + 1);
+  const authenticated = tokenPattern.test(token ?? '');
+  const email =
+    typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const password = typeof body.password === 'string' ? body.password : '';
+  const language = body.language === 'ht' ? 'ht' : 'fr';
+  const validEmail = email.length <= 254 && emailPattern.test(email);
+  const validPassword =
+    password.length >= 12 && new TextEncoder().encode(password).length <= 72;
+  const emailRedirect = `${config.site}/${language}/compte/`;
+
+  function upstream(path, { method = 'POST', data, access } = {}) {
+    const headers = { apikey: config.key, 'Content-Type': 'application/json' };
+    if (access) headers.Authorization = `Bearer ${access}`;
+    return call(config.service + path, {
+      method,
+      headers,
+      redirect: 'error',
+      signal: AbortSignal.timeout(8000),
+      body: data === undefined ? undefined : JSON.stringify(data),
+    });
+  }
+  function rpc(name, data = {}) {
+    return upstream('/rest/v1/rpc/' + name, { data, access: token });
+  }
+  const reset = response.bind(null, 401, { error: 'session' });
+
+  try {
+    if (body.action === 'signup' || body.action === 'recover') {
+      if (!validEmail || (body.action === 'signup' && !validPassword))
+        return response(400, { error: 'input' });
+      const signup = body.action === 'signup';
+      const result = await upstream(
+        `/auth/v1/${signup ? 'signup' : 'recover'}?redirect_to=${encodeURIComponent(emailRedirect)}`,
+        {
+          data: signup ? { email, password, data: { language } } : { email },
+        },
+      );
+      if (result.status >= 500) return response(503, { error: 'unavailable' });
+      // Identical response for registered, unregistered and throttled addresses.
+      return response(202, { ok: true });
+    }
+
+    if (body.action === 'login' || body.action === 'verify') {
+      const verify = body.action === 'verify';
+      if (
+        (!verify &&
+          (!validEmail ||
+            !password ||
+            new TextEncoder().encode(password).length > 72)) ||
+        (verify &&
+          (!tokenPattern.test(typeof body.code === 'string' ? body.code : '') ||
+            !['email', 'recovery'].includes(body.mode) ||
+            (body.mode === 'recovery' && !validPassword)))
+      ) {
+        return response(400, { error: 'input' });
+      }
+      const result = await upstream(
+        verify ? '/auth/v1/verify' : '/auth/v1/token?grant_type=password',
+        {
+          data: verify
+            ? { token_hash: body.code, type: body.mode }
+            : { email, password },
+        },
+      );
+      if (!result.ok)
+        return response(
+          result.status >= 500 ? 503 : result.status === 429 ? 429 : 401,
+          {
+            error:
+              result.status >= 500
+                ? 'unavailable'
+                : result.status === 429
+                  ? 'rate'
+                  : 'credentials',
+          },
+        );
+      const {
+        access_token: access,
+        expires_in: expires,
+        user,
+      } = await result.json();
+      if (
+        !tokenPattern.test(access ?? '') ||
+        !user?.email_confirmed_at ||
+        !Number.isFinite(expires) ||
+        expires < 1
+      ) {
+        return response(503, { error: 'unavailable' });
+      }
+      if (verify && body.mode === 'recovery') {
+        const updated = await upstream('/auth/v1/user', {
+          method: 'PUT',
+          data: { password },
+          access,
+        });
+        if (!updated.ok) return response(400, { error: 'input' });
+        const revoked = await upstream('/auth/v1/logout?scope=global', {
+          access,
+        });
+        if (!revoked.ok)
+          return response(503, { error: 'unavailable' }, sessionCookie('', 0));
+        return response(200, { ok: true }, sessionCookie('', 0));
+      }
+      return response(
+        200,
+        { ok: true },
+        sessionCookie(access, Math.min(3600, Math.floor(expires))),
+      );
+    }
+
+    if (body.action === 'logout') {
+      if (authenticated) {
+        try {
+          await upstream('/auth/v1/logout?scope=local', { access: token });
+        } catch {
+          // Clearing the browser cookie remains possible during an outage.
+        }
+      }
+      return response(200, { ok: true }, sessionCookie('', 0));
+    }
+    if (!authenticated) return reset(sessionCookie('', 0));
+
+    const identity = await upstream('/auth/v1/user', {
+      method: 'GET',
+      access: token,
+    });
+    if (identity.status === 401 || identity.status === 403)
+      return reset(sessionCookie('', 0));
+    if (!identity.ok) return response(503, { error: 'unavailable' });
+    const user = await identity.json();
+    if (!user.email_confirmed_at) return reset(sessionCookie('', 0));
+
+    let result;
+    switch (body.action) {
+      case 'profile':
+        result = await rpc('kouspam_profile');
+        if (!result.ok) break;
+        {
+          const profile = (await result.json())[0];
+          if (!profile) return reset(sessionCookie('', 0));
+          return response(200, { email: user.email, profile });
+        }
+      case 'save': {
+        const phone =
+          typeof body.phone === 'string'
+            ? body.phone.replace(/[ ()-]/g, '')
+            : '';
+        if (phone && !/^\+509\d{8}$/.test(phone))
+          return response(400, { error: 'input' });
+        if (
+          typeof body.name !== 'string' ||
+          !body.name.trim() ||
+          [...body.name.trim()].length > 80 ||
+          !['fr', 'ht'].includes(body.language)
+        )
+          return response(400, { error: 'input' });
+        result = await rpc('kouspam_update_profile', {
+          p_name: body.name.trim(),
+          p_language: body.language,
+          p_phone: phone || null,
+        });
+        break;
+      }
+      case 'driver':
+        result = await rpc('kouspam_request_driver');
+        break;
+      case 'users': {
+        const cursor = body.cursor;
+        if (
+          cursor &&
+          (typeof cursor.at !== 'string' ||
+            !/^\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:\d{2})$/.test(
+              cursor.at,
+            ) ||
+            typeof cursor.id !== 'string' ||
+            !uuidPattern.test(cursor.id))
+        )
+          return response(400, { error: 'input' });
+        result = await rpc(
+          'kouspam_admin_users',
+          cursor ? { p_before: cursor.at, p_before_id: cursor.id } : {},
+        );
+        if (result.ok) return response(200, { users: await result.json() });
+        break;
+      }
+      default:
+        return response(400, { error: 'request' });
+    }
+    if (!result.ok)
+      return response(result.status === 403 ? 403 : 503, {
+        error: result.status === 403 ? 'forbidden' : 'unavailable',
+      });
+    return response(200, { ok: true });
+  } catch {
+    return response(503, { error: 'unavailable' });
+  }
+}

@@ -21,3 +21,22 @@
   for = "/index.html"
   [headers.values]
     Cache-Control = "no-cache"
+
+[[redirects]]
+  from = "/api/compte"
+  to = "/.netlify/functions/account"
+  status = 200
+
+[[headers]]
+  for = "/fr/compte/*"
+  [headers.values]
+    X-Robots-Tag = "noindex, nofollow"
+    Referrer-Policy = "no-referrer"
+    Cache-Control = "private, no-store"
+
+[[headers]]
+  for = "/ht/compte/*"
+  [headers.values]
+    X-Robots-Tag = "noindex, nofollow"
+    Referrer-Policy = "no-referrer"
+    Cache-Control = "private, no-store"

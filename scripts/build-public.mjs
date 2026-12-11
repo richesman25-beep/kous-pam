@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import process from 'node:process';
 import { URL } from 'node:url';
 import { dirname } from 'node:path';
@@ -250,3 +250,15 @@ if (adsTxt) {
   }
   await write('dist/ads.txt', adsTxt + '\n');
 }
+
+const accountTemplate = await readFile('dist/account.html', 'utf8');
+for (const language of languages) {
+  const title = language === 'fr' ? 'Compte KousPam' : 'Kont KousPam';
+  await write(
+    `dist/${language}/compte/index.html`,
+    accountTemplate
+      .replace('lang="fr"', `lang="${language}"`)
+      .replace('<title>Compte KousPam</title>', `<title>${title}</title>`),
+  );
+}
+await unlink('dist/account.html');
