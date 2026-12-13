@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { URL } from 'node:url';
 
@@ -8,6 +9,17 @@ const SESSION = '__Host-kouspam-session';
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const tokenPattern = /^[A-Za-z0-9._-]{16,8192}$/;
 const uuidPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+
+function tokenClaims(token) {
+  try {
+    const parts = token.split('.');
+    return parts.length === 3
+      ? JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'))
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 function sessionCookie(token, age) {
   return `${SESSION}=${token}; Path=/; Max-Age=${age}; Secure; HttpOnly; SameSite=Strict`;
@@ -154,7 +166,9 @@ export async function handleAccount(
   async function upstream(path, { method = 'POST', data, access } = {}) {
     const headers = { apikey: config.key, 'Content-Type': 'application/json' };
     if (access) headers.Authorization = `Bearer ${access}`;
-    const operation = path.split('?')[0];
+    const operation = path
+      .split('?')[0]
+      .replace(/(\/factors\/)[a-f0-9-]{36}/i, '$1:factor');
     let result;
     try {
       result = await call(config.service + path, {
@@ -303,6 +317,30 @@ export async function handleAccount(
     const user = await identity.json();
     if (!user.email_confirmed_at) return reset(sessionCookie('', 0));
 
+    // Supabase has validated this cookie through /user. The database still
+    // authorizes the active session, role and approved TOTP factor separately.
+    const aal2 = tokenClaims(token)?.aal === 'aal2';
+    const factors = (Array.isArray(user.factors) ? user.factors : [])
+      .filter(
+        (factor) =>
+          factor.factor_type === 'totp' &&
+          factor.status === 'verified' &&
+          uuidPattern.test(factor.id ?? ''),
+      )
+      .map(({ id, friendly_name }) => ({
+        id,
+        label:
+          typeof friendly_name === 'string' ? friendly_name.slice(0, 60) : '',
+      }));
+    function mfaFailure(result) {
+      if (result.status >= 500) return unavailable();
+      if (result.status === 401) return reset(sessionCookie('', 0));
+      if (result.status === 429) return response(429, { error: 'rate' });
+      return response(result.status === 403 ? 403 : 400, {
+        error: 'mfa_failed',
+      });
+    }
+
     let result;
     switch (body.action) {
       case 'profile':
@@ -311,7 +349,17 @@ export async function handleAccount(
         {
           const profile = (await result.json())[0];
           if (!profile) return reset(sessionCookie('', 0));
-          return response(200, { email: user.email, profile });
+          let adminReady = false;
+          if (profile.role === 'admin' && aal2) {
+            const ready = await rpc('kouspam_admin_ready');
+            if (!ready.ok) return mfaFailure(ready);
+            adminReady = (await ready.json()) === true;
+          }
+          return response(200, {
+            email: user.email,
+            profile,
+            mfa: { aal2, factors, adminReady },
+          });
         }
       case 'save': {
         const phone =
@@ -337,7 +385,71 @@ export async function handleAccount(
       case 'driver':
         result = await rpc('kouspam_request_driver');
         break;
+      case 'mfa-enroll': {
+        if (!aal2 && factors.length > 0)
+          return response(403, { error: 'mfa_required' });
+        const enrollment = await upstream('/auth/v1/factors', {
+          access: token,
+          data: {
+            factor_type: 'totp',
+            issuer: 'KousPam',
+            friendly_name: 'KousPam ' + randomUUID().slice(0, 8),
+          },
+        });
+        if (!enrollment.ok) return mfaFailure(enrollment);
+        const { id, totp } = await enrollment.json();
+        if (
+          !uuidPattern.test(id ?? '') ||
+          !/^otpauth:\/\/totp\//.test(totp?.uri ?? '') ||
+          !/^[A-Z2-7]{16,128}$/.test(totp?.secret ?? '')
+        )
+          return unavailable();
+        return response(200, {
+          factorId: id,
+          uri: totp.uri,
+          secret: totp.secret,
+        });
+      }
+      case 'mfa-verify': {
+        if (
+          typeof body.factorId !== 'string' ||
+          !uuidPattern.test(body.factorId) ||
+          typeof body.code !== 'string' ||
+          !/^\d{6}$/.test(body.code)
+        )
+          return response(400, { error: 'input' });
+        const base = '/auth/v1/factors/' + body.factorId;
+        const challenge = await upstream(base + '/challenge', {
+          access: token,
+          data: {},
+        });
+        if (!challenge.ok) return mfaFailure(challenge);
+        const { id } = await challenge.json();
+        if (!uuidPattern.test(id ?? '')) return unavailable();
+        const verified = await upstream(base + '/verify', {
+          access: token,
+          data: { challenge_id: id, code: body.code },
+        });
+        if (!verified.ok) return mfaFailure(verified);
+        const { access_token: access, expires_in: expires } =
+          await verified.json();
+        const claims = tokenClaims(access);
+        if (
+          !tokenPattern.test(access ?? '') ||
+          claims?.aal !== 'aal2' ||
+          claims.sub !== user.id ||
+          !Number.isFinite(expires) ||
+          expires < 1
+        )
+          return unavailable();
+        return response(
+          200,
+          { ok: true },
+          sessionCookie(access, Math.min(3600, Math.floor(expires))),
+        );
+      }
       case 'users': {
+        if (!aal2) return response(403, { error: 'mfa_required' });
         const cursor = body.cursor;
         if (
           cursor &&

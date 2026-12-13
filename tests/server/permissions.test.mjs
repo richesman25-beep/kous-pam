@@ -7,6 +7,8 @@ const alice = 'ae0c253f-4ad6-4d72-b75b-3a068ccf19ff';
 const bob = '3384e78e-4eba-417f-81a3-b82494d1b2fe';
 const aliceSession = '57daf08e-431e-4339-9bd2-1ba89f508421';
 const bobSession = '6d4e2617-ba24-49ff-93d9-b3959477dada';
+const bobFactor = 'a0fb27a2-e969-4ba7-88af-193203f5107c';
+const unapprovedFactor = '97bcdafa-3186-42a1-ae50-fbd7db3511d6';
 
 test('enforces profile ownership, private roles and session revocation in PostgreSQL', async () => {
   const db = new PGlite();
@@ -22,7 +24,9 @@ test('enforces profile ownership, private roles and session revocation in Postgr
         id uuid primary key, raw_user_meta_data jsonb,
         email_confirmed_at timestamptz, banned_until timestamptz, deleted_at timestamptz
       );
-      create table auth.sessions (id uuid primary key, user_id uuid not null references auth.users(id), not_after timestamptz);
+      create table auth.sessions (id uuid primary key, user_id uuid not null references auth.users(id), not_after timestamptz,
+        aal text not null default 'aal1', factor_id uuid);
+      create table auth.mfa_factors (id uuid primary key, user_id uuid not null references auth.users(id), status text not null, factor_type text not null);
       create function auth.jwt() returns jsonb language sql stable
         as $$ select nullif(current_setting('request.jwt.claims', true), '')::jsonb $$;
       create function auth.uid() returns uuid language sql stable
@@ -42,7 +46,7 @@ test('enforces profile ownership, private roles and session revocation in Postgr
     );
     await db.exec(`
       insert into auth.users values ('${bob}', '{"language":"ht","role":"admin"}', now(), null, null);
-      insert into auth.sessions values ('${aliceSession}', '${alice}', null), ('${bobSession}', '${bob}', null);
+      insert into auth.sessions (id,user_id,not_after) values ('${aliceSession}', '${alice}', null), ('${bobSession}', '${bob}', null);
       update public.kouspam_profiles set role='admin' where user_id='${alice}';
       set role anon;
     `);
@@ -60,9 +64,9 @@ test('enforces profile ownership, private roles and session revocation in Postgr
       /permission denied/,
     );
     await db.exec('reset role; set role authenticated;');
-    const authenticate = (sub, session_id) =>
+    const authenticate = (sub, session_id, aal = 'aal1') =>
       db.query("select set_config('request.jwt.claims', $1, false)", [
-        JSON.stringify({ sub, session_id, role: 'authenticated' }),
+        JSON.stringify({ sub, session_id, aal, role: 'authenticated' }),
       ]);
     for (const session of [
       undefined,
@@ -196,17 +200,33 @@ test('enforces profile ownership, private roles and session revocation in Postgr
       'Bob chauffeur',
     );
 
+    await db.exec('reset role;');
+    await db.exec(
+      await readFile('supabase/migrations/202612130001_admin_mfa.sql', 'utf8'),
+    );
+    const mfaChecks = await db.query(
+      await readFile('supabase/verify_admin_mfa.sql', 'utf8'),
+    );
+    assert.ok(Object.values(mfaChecks.rows[0]).every(Boolean));
     const bootstrap = await readFile(
       'supabase/bootstrap_first_admin.sql',
       'utf8',
     );
     const firstAdmin = (id) =>
-      bootstrap.replace(
-        "target uuid := '00000000-0000-0000-0000-000000000000'",
-        `target uuid := '${id}'`,
-      );
+      bootstrap
+        .replace(
+          "target uuid := '00000000-0000-0000-0000-000000000000'",
+          `target uuid := '${id}'`,
+        )
+        .replace(
+          "primary_factor uuid := '00000000-0000-0000-0000-000000000000'",
+          `primary_factor uuid := '${bobFactor}'`,
+        );
     await db.exec('reset role;');
-    await assert.rejects(db.exec(bootstrap), /Set the verified account UUID/);
+    await assert.rejects(
+      db.exec(bootstrap),
+      /Set the verified account and approved/,
+    );
     await db.exec('rollback;');
     await assert.rejects(
       db.exec(firstAdmin(bob)),
@@ -216,6 +236,11 @@ test('enforces profile ownership, private roles and session revocation in Postgr
     await db.exec(
       `update public.kouspam_profiles set role='passenger' where user_id in ('${alice}','${bob}');`,
     );
+    await assert.rejects(db.exec(firstAdmin(bob)), /Every approved factor/);
+    await db.exec('rollback;');
+    await db.exec(`insert into auth.mfa_factors values
+      ('${bobFactor}','${bob}','verified','totp'),
+      ('${unapprovedFactor}','${bob}','verified','totp');`);
     await db.exec(firstAdmin(bob));
     assert.equal(
       (
@@ -232,6 +257,40 @@ test('enforces profile ownership, private roles and session revocation in Postgr
       )
     ).rows;
     assert.deepEqual(created, [{ user_id: bob }]);
+    await db.exec(
+      `insert into auth.sessions (id,user_id,aal,factor_id) values ('${bobSession}','${bob}','aal2','${unapprovedFactor}'); set role authenticated;`,
+    );
+    await authenticate(bob, bobSession, 'aal2');
+    await assert.rejects(
+      db.query('select * from public.kouspam_admin_users()'),
+      { code: '42501' },
+    );
+    await db.exec(
+      `reset role; update auth.sessions set factor_id='${bobFactor}' where id='${bobSession}'; set role authenticated;`,
+    );
+    await authenticate(bob, bobSession, 'aal1');
+    await assert.rejects(
+      db.query('select * from public.kouspam_admin_users()'),
+      { code: '42501' },
+    );
+    await authenticate(bob, bobSession, 'aal2');
+    assert.equal(
+      (await db.query('select public.kouspam_admin_ready() as ready')).rows[0]
+        .ready,
+      true,
+    );
+    assert.equal(
+      (await db.query('select * from public.kouspam_admin_users()')).rows
+        .length,
+      2,
+    );
+    await db.exec(
+      `reset role; delete from auth.mfa_factors where id='${bobFactor}'; set role authenticated;`,
+    );
+    await assert.rejects(
+      db.query('select * from public.kouspam_admin_users()'),
+      { code: '42501' },
+    );
   } finally {
     await db.close();
   }

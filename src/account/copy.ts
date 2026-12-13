@@ -1,5 +1,26 @@
 export const copy = {
   fr: {
+    mfa: 'Vérification en deux étapes',
+    mfaDetails:
+      'Utilisez une application d’authentification pour générer les codes de sécurité.',
+    mfaEnroll: 'Configurer un authentificateur',
+    mfaBackup: 'Ajouter un authentificateur de secours',
+    mfaScan: 'Scannez le QR code, ou saisissez la clé dans votre application.',
+    mfaQr: 'QR code de configuration de l’authentificateur',
+    mfaSecret: 'Clé de configuration',
+    mfaCode: 'Code à six chiffres',
+    mfaFactor: 'Authentificateur',
+    mfaVerify: 'Vérifier le code',
+    mfaReady: 'Second facteur vérifié.',
+    mfaCancel: 'Annuler la configuration',
+    mfa_required:
+      'Vérifiez votre code de sécurité pour accéder à l’administration.',
+    mfa_failed:
+      'La vérification a échoué. Consultez votre authentificateur et réessayez.',
+    mfaAdminLocked: 'Vérifier l’accès administrateur',
+    mfaAdminApproval:
+      'Pour l’administration, utilisez un authentificateur approuvé lors de l’attribution du rôle.',
+
     title: 'Votre compte KousPam',
     login: 'Se connecter',
     signup: 'Créer un compte',
@@ -44,6 +65,25 @@ export const copy = {
     terms: 'Conditions d’utilisation',
   },
   ht: {
+    mfa: 'Verifikasyon an de etap',
+    mfaDetails:
+      'Sèvi ak yon aplikasyon otantifikasyon pou jenere kòd sekirite yo.',
+    mfaEnroll: 'Konfigire yon otantifikatè',
+    mfaBackup: 'Ajoute yon otantifikatè sekou',
+    mfaScan: 'Eskane kòd QR la oswa antre kle a nan aplikasyon w lan.',
+    mfaQr: 'Kòd QR pou konfigire otantifikatè a',
+    mfaSecret: 'Kle konfigirasyon an',
+    mfaCode: 'Kòd sis chif la',
+    mfaFactor: 'Otantifikatè',
+    mfaVerify: 'Verifye kòd la',
+    mfaReady: 'Dezyèm faktè a verifye.',
+    mfaCancel: 'Anile konfigirasyon an',
+    mfa_required: 'Verifye kòd sekirite w pou antre nan administrasyon an.',
+    mfa_failed: 'Verifikasyon an echwe. Gade otantifikatè w epi eseye ankò.',
+    mfaAdminLocked: 'Verifye aksè administratè a',
+    mfaAdminApproval:
+      'Pou administrasyon an, sèvi ak yon otantifikatè ki te apwouve lè yo te ba w wòl la.',
+
     title: 'Kont KousPam ou',
     login: 'Konekte',
     signup: 'Kreye yon kont',

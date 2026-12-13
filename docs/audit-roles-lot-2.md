@@ -23,19 +23,6 @@ L’ancienne commande de promotion mettait à jour le rôle sans retirer les ses
 
 ## Procédure manuelle du premier administrateur
 
-L’accès administrateur actuellement validé est celui d’un compte de test. Le parcours de second facteur dans l’application et son contrôle obligatoire par la RPC restent à mettre en place avant d’ouvrir l’administration publique. Ne promouvoir aucun compte de production pour ouvrir cet espace tant que le parcours renforcé n’est pas validé.
-
-1. Dans **Supabase → SQL Editor**, relancer si nécessaire la [requête de contrôle en lecture seule](../supabase/verify_accounts.sql). Chaque ligne doit retourner `true`. Avec l’opérateur qui devra exécuter le script, vérifier aussi `select has_table_privilege(current_user, 'auth.sessions', 'DELETE');`. Si le résultat est `false`, arrêter la procédure. Le projet nécessite un opérateur autorisé pour révoquer les sessions lors de la promotion.
-2. Une fois l’administration prête à ouvrir, créer un compte dédié, confirmer son e-mail et vérifier l’identité de l’administrateur par un canal indépendant. Relever son **User UID** dans **Authentication → Users**.
-3. Dans **SQL Editor → New query**, copier [bootstrap_first_admin.sql](../supabase/bootstrap_first_admin.sql), remplacer l’UUID entièrement nul à la ligne `target uuid :=` par l’UUID vérifié, puis exécuter une seule fois. Si un administrateur existe déjà, le script refuse l’opération. Ne relancer ni la migration initiale ni un ancien `UPDATE` direct.
-4. Vérifier le résultat avec une requête distincte. Elle doit retourner uniquement l’UUID attendu, avec `admin`, lors du premier amorçage.
-
-   ```sql
-   select user_id, role
-   from public.kouspam_profiles
-   where role = 'admin';
-   ```
-
-5. Faire reconnecter le compte sur une session neuve et confirmer sur l’environnement cible que la liste minimale est accessible à l’administrateur et refusée à un compte passager et à un compte chauffeur. Les scénarios privilégiés ont été exécutés localement. Leur validation sur le projet hébergé nécessite des comptes de test autorisés.
+Le second facteur est désormais implémenté et testé en local dans la branche MFA. La migration et le client MFA doivent d’abord être mis en service. Pour les étapes actuelles, la vérification de l’instance hébergée et le traitement d’un téléphone perdu, suivre le [guide MFA](mfa-administration-lot-2.md).
 
 Aucun travail du lot 3 n’a été effectué.
