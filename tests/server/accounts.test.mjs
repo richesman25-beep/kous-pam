@@ -156,3 +156,33 @@ test('uses the session identity and maps a database permission denial to 403', a
   assert.equal(result.status, 403);
   assert.deepEqual(await result.json(), { error: 'forbidden' });
 });
+
+test('local logout clears the cookie and reports an unconfirmed provider revocation', async () => {
+  for (const status of [204, 401, 500]) {
+    const response = await handleAccount(
+      request({ action: 'logout' }, { sessionCookie: cookie }),
+      settings,
+      (url) => {
+        assert.match(url, /logout\?scope=local$/);
+        return new Response(null, { status });
+      },
+    );
+    assert.match(response.headers.get('set-cookie'), /Max-Age=0/);
+    assert.equal(response.status, status === 500 ? 503 : 200);
+    if (status === 500)
+      assert.deepEqual(await response.json(), { error: 'logout_unconfirmed' });
+  }
+});
+
+test('SQL rejection of a revoked session clears the stale cookie on mutations', async () => {
+  const response = await handleAccount(
+    request({ action: 'driver' }, { sessionCookie: cookie }),
+    settings,
+    (url) =>
+      url.endsWith('/auth/v1/user')
+        ? Response.json(confirmed)
+        : Response.json({ code: 'PT401' }, { status: 401 }),
+  );
+  assert.equal(response.status, 401);
+  assert.match(response.headers.get('set-cookie'), /Max-Age=0/);
+});

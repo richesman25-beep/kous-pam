@@ -18,6 +18,8 @@ export const copy = {
     unavailable: 'L’espace comptes est actuellement indisponible.',
     rate: 'Trop de tentatives. Réessayez dans quelques minutes.',
     forbidden: 'Accès refusé.',
+    logout_unconfirmed:
+      'Déconnexion effectuée sur cet appareil. La révocation côté serveur n’a pas pu être confirmée.',
     session: 'Votre session a expiré. Reconnectez-vous.',
     name: 'Nom affiché',
     phone: 'Téléphone (facultatif)',
@@ -60,6 +62,8 @@ export const copy = {
     unavailable: 'Espas kont yo pa disponib kounye a.',
     rate: 'Twòp tantativ. Eseye ankò nan kèk minit.',
     forbidden: 'Aksè refize.',
+    logout_unconfirmed:
+      'Ou dekonekte sou aparèy sa a. Nou pa t kapab konfime sesyon an fèmen sou sèvè a.',
     session: 'Sesyon w lan ekspire. Konekte ankò.',
     name: 'Non ki parèt',
     phone: 'Telefòn (si ou vle)',

@@ -19,7 +19,13 @@ type Account = { email: string; profile: Profile };
 type User = Profile & { user_id: string; created_at: string };
 type Mode = 'login' | 'signup' | 'recover' | 'email' | 'recovery';
 type Failure =
-  'input' | 'credentials' | 'unavailable' | 'rate' | 'forbidden' | 'session';
+  | 'input'
+  | 'credentials'
+  | 'unavailable'
+  | 'rate'
+  | 'forbidden'
+  | 'session'
+  | 'logout_unconfirmed';
 const failures = new Set([
   'input',
   'credentials',
@@ -27,6 +33,7 @@ const failures = new Set([
   'rate',
   'forbidden',
   'session',
+  'logout_unconfirmed',
 ]);
 
 async function accountApi<T>(data: Record<string, unknown>): Promise<T> {
@@ -99,7 +106,7 @@ function AccountPage({ language }: { language: Language }) {
     } catch (problem) {
       const id =
         problem instanceof Error ? (problem.message as Failure) : 'unavailable';
-      if (id === 'session') {
+      if (id === 'session' || id === 'logout_unconfirmed') {
         setAccount(null);
         setUsers(null);
         setMode('login');

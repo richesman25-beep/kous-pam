@@ -10,16 +10,7 @@ Supabase Auth vérifie les e-mails et gère les sessions. PostgreSQL protège le
 
 Dans le projet Supabase gratuit, ouvrir **SQL Editor → New query**. Copier intégralement [202612110001_accounts.sql](../supabase/migrations/202612110001_accounts.sql) dans l’éditeur et cliquer **Run** une seule fois. Le script s’exécute dans une transaction. Il crée la table, le déclencheur de profil, le rôle, les fonctions et leurs permissions. Si la migration a déjà été appliquée, contrôler son état. Une seconde exécution du même fichier ne fait pas partie de la procédure.
 
-Pour vérifier la création sans lire de données personnelles, exécuter cette requête séparée dans le même éditeur. Les résultats attendus sont `true`, `false`, `false`.
-
-```sql
-select c.relrowsecurity as rls_active,
-       has_table_privilege('anon', c.oid, 'SELECT') as lecture_anonyme,
-       has_table_privilege('authenticated', c.oid, 'UPDATE') as ecriture_directe
-from pg_class c
-join pg_namespace n on n.oid = c.relnamespace
-where n.nspname = 'public' and c.relname = 'kouspam_profiles';
-```
+Après installation, exécuter séparément la [requête de vérification des permissions](../supabase/verify_accounts.sql). Chaque ligne doit indiquer `ok = true`. La requête ne lit aucune donnée personnelle.
 
 ## 2. Configurer Supabase Auth
 
@@ -50,3 +41,11 @@ Les valeurs doivent correspondre au même environnement. Le backend refuse une o
 - Avant l’administration publique, valider la protection renforcée et créer le premier administrateur exclusivement par la procédure contrôlée du [guide des comptes](lot-2-authentification.md). L’administrateur n’est jamais attribué par un formulaire.
 - Les pages de compte et leurs API restent hors index et publicité. Toute diffusion AdSense reste soumise à l’accord du propriétaire et à la décision de Google.
 - Mettre à jour les informations de confidentialité avant ouverture des comptes à des utilisateurs externes. Les tests automatisés utilisent des réponses Auth contrôlées et exécutent la migration sur un moteur PostgreSQL local. La réception d’e-mails et le comportement du projet Supabase configuré doivent être vérifiés sur ce projet. La préparation ne déclenche aucun travail du lot 3.
+
+## Audit de sécurité du SQL initial
+
+Sur un projet neuf, utiliser la version auditée de la migration dans le même commit que ce document. Les deux fonctions internes sont dans un schéma privé et chaque fonction à privilèges utilise un `search_path` vide. Seul le rôle `authenticated` reçoit l’exécution des quatre RPC publiques. La table reste fermée aux rôles API, y compris `service_role`, en plus du RLS.
+
+Chaque RPC protégée lie le `session_id` UUID signé au sujet et au propriétaire de la session. Une session manquante ou révoquée, une échéance `not_after` atteinte et un compte non confirmé, banni ou supprimé sont refusés. Les mutations renvoient une erreur de session au lieu d’annoncer un succès. Une déconnexion efface le cookie local, et distingue un échec de confirmation de la révocation Supabase. [Sessions Supabase](https://supabase.com/docs/guides/auth/sessions) · [Déconnexion et révocation](https://supabase.com/docs/reference/javascript/auth-signout)
+
+Vérification du 13 décembre 2026. La migration et la requête de contrôle ont réussi sur PostgreSQL 17 avec Supabase Auth v2.199.0 et PostgREST v16.7 exécutés en local. Les e-mails ont été captés dans Mailpit. L’inscription, la confirmation, la connexion, le refus administrateur pour un passager, la révocation d’une session sans fermer une seconde connexion et la récupération révoquant les sessions antérieures ont été validés. Les tests locaux de permissions couvrent aussi les UUID manquants, mal formés ou appartenant à un autre compte. Le build, le lint, le formatage et 23 tests Chromium ont passé. Votre instance hébergée et son expéditeur réel restent à vérifier après installation.

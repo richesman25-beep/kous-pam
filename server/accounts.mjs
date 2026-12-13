@@ -200,9 +200,22 @@ export async function handleAccount(request, env, call = fetch) {
     if (body.action === 'logout') {
       if (authenticated) {
         try {
-          await upstream('/auth/v1/logout?scope=local', { access: token });
+          const result = await upstream('/auth/v1/logout?scope=local', {
+            access: token,
+          });
+          if (!result.ok && result.status !== 401) {
+            return response(
+              503,
+              { error: 'logout_unconfirmed' },
+              sessionCookie('', 0),
+            );
+          }
         } catch {
-          // Clearing the browser cookie remains possible during an outage.
+          return response(
+            503,
+            { error: 'logout_unconfirmed' },
+            sessionCookie('', 0),
+          );
         }
       }
       return response(200, { ok: true }, sessionCookie('', 0));
@@ -275,6 +288,7 @@ export async function handleAccount(request, env, call = fetch) {
       default:
         return response(400, { error: 'request' });
     }
+    if (result.status === 401) return reset(sessionCookie('', 0));
     if (!result.ok)
       return response(result.status === 403 ? 403 : 503, {
         error: result.status === 403 ? 'forbidden' : 'unavailable',

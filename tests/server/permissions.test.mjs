@@ -14,24 +14,47 @@ test('enforces profile ownership, private roles and session revocation in Postgr
     await db.exec(`
       create role anon;
       create role authenticated;
+      create role service_role bypassrls;
+      alter default privileges in schema public grant all on tables to service_role;
+      alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
       create schema auth;
-      create table auth.users (id uuid primary key, raw_user_meta_data jsonb);
-      create table auth.sessions (id uuid primary key, user_id uuid not null references auth.users(id));
+      create table auth.users (
+        id uuid primary key, raw_user_meta_data jsonb,
+        email_confirmed_at timestamptz, banned_until timestamptz, deleted_at timestamptz
+      );
+      create table auth.sessions (id uuid primary key, user_id uuid not null references auth.users(id), not_after timestamptz);
       create function auth.jwt() returns jsonb language sql stable
         as $$ select nullif(current_setting('request.jwt.claims', true), '')::jsonb $$;
       create function auth.uid() returns uuid language sql stable
         as $$ select (auth.jwt()->>'sub')::uuid $$;
-      insert into auth.users values ('${alice}', '{}');
+      insert into auth.users values ('${alice}', '{}', now(), null, null);
     `);
     await db.exec(
       await readFile('supabase/migrations/202612110001_accounts.sql', 'utf8'),
     );
+    const report = await db.query(
+      await readFile('supabase/verify_accounts.sql', 'utf8'),
+    );
+    assert.equal(report.rows.length, 6);
+    assert.ok(
+      report.rows.every((row) => row.ok),
+      JSON.stringify(report.rows),
+    );
     await db.exec(`
-      insert into auth.users values ('${bob}', '{"language":"ht","role":"admin"}');
-      insert into auth.sessions values ('${aliceSession}', '${alice}'), ('${bobSession}', '${bob}');
+      insert into auth.users values ('${bob}', '{"language":"ht","role":"admin"}', now(), null, null);
+      insert into auth.sessions values ('${aliceSession}', '${alice}', null), ('${bobSession}', '${bob}', null);
       update public.kouspam_profiles set role='admin' where user_id='${alice}';
       set role anon;
     `);
+    await assert.rejects(
+      db.query('select * from public.kouspam_profile()'),
+      /permission denied/,
+    );
+    await db.exec('reset role; set role service_role;');
+    await assert.rejects(
+      db.query('select * from public.kouspam_profiles'),
+      /permission denied/,
+    );
     await assert.rejects(
       db.query('select * from public.kouspam_profile()'),
       /permission denied/,
@@ -41,7 +64,53 @@ test('enforces profile ownership, private roles and session revocation in Postgr
       db.query("select set_config('request.jwt.claims', $1, false)", [
         JSON.stringify({ sub, session_id, role: 'authenticated' }),
       ]);
+    for (const session of [
+      undefined,
+      null,
+      'invalid',
+      { id: bobSession },
+      aliceSession,
+    ]) {
+      await authenticate(bob, session);
+      assert.deepEqual(
+        (await db.query('select * from public.kouspam_profile()')).rows,
+        [],
+      );
+      await assert.rejects(db.query('select public.kouspam_request_driver()'), {
+        code: 'PT401',
+      });
+      await assert.rejects(
+        db.query("select public.kouspam_update_profile('Bob', 'fr', null)"),
+        { code: 'PT401' },
+      );
+    }
     await authenticate(bob, bobSession);
+    for (const [column, invalid, valid] of [
+      ['email_confirmed_at', 'null', 'now()'],
+      ['banned_until', "now() + interval '1 hour'", 'null'],
+      ['deleted_at', 'now()', 'null'],
+    ]) {
+      await db.exec(
+        `reset role; update auth.users set ${column}=${invalid} where id='${bob}'; set role authenticated;`,
+      );
+      assert.deepEqual(
+        (await db.query('select * from public.kouspam_profile()')).rows,
+        [],
+      );
+      await db.exec(
+        `reset role; update auth.users set ${column}=${valid} where id='${bob}'; set role authenticated;`,
+      );
+    }
+    await db.exec(
+      `reset role; update auth.sessions set not_after=now() where id='${bobSession}'; set role authenticated;`,
+    );
+    assert.deepEqual(
+      (await db.query('select * from public.kouspam_profile()')).rows,
+      [],
+    );
+    await db.exec(
+      `reset role; update auth.sessions set not_after=null where id='${bobSession}'; set role authenticated;`,
+    );
     const bobBefore = (await db.query('select * from public.kouspam_profile()'))
       .rows[0];
     assert.equal(bobBefore.role, 'passenger');
@@ -55,7 +124,7 @@ test('enforces profile ownership, private roles and session revocation in Postgr
       /Access denied/,
     );
     await assert.rejects(
-      db.query('select public.kouspam_session_user()'),
+      db.query('select kouspam_private.kouspam_session_user()'),
       /permission denied/,
     );
     await db.query(
@@ -103,7 +172,7 @@ test('enforces profile ownership, private roles and session revocation in Postgr
     );
     await assert.rejects(
       db.query('select * from public.kouspam_admin_users()'),
-      /Access denied/,
+      { code: 'PT401' },
     );
   } finally {
     await db.close();
