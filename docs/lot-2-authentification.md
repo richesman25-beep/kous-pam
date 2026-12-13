@@ -19,17 +19,7 @@ Les tables sont fermées aux rôles du navigateur et soumises au RLS. Les opéra
    - Récupération. `{{ .RedirectTo }}#mode=recovery&code={{ .TokenHash }}`
 
 5. Préparer l’expéditeur vérifié et la configuration SMTP autorisée. Mettre à jour les mentions de la vitrine pour décrire la collecte réelle avant l’ouverture des comptes. Tester une inscription complète avec une boîte de réception autorisée, un lien expiré, la récupération et le retrait de session. Mesurer les délais et vérifier la non-divulgation des identifiants dans les journaux. Les tests Chromium utilisent des réponses contrôlées et la migration est exécutée dans PostgreSQL via PGlite, avec un schéma Auth de test.
-6. Pour le premier administrateur, créer et confirmer d’abord le compte, puis vérifier l’identité de la personne et noter son UUID depuis la console Auth. Un opérateur SQL autorisé effectue la mise à jour ci-dessous avec cet UUID et le vérifie après exécution. Réserver ce rôle aux personnes autorisées. Exiger un second facteur avant l’ouverture publique de l’administration et valider la politique de retrait/revue des droits. Aucun champ d’inscription ou réglage navigateur ne confère ce rôle.
-
-   ```sql
-   update public.kouspam_profiles as profile
-      set role = 'admin'
-     from auth.users as account
-    where profile.user_id = account.id
-      and account.id = '<UUID_VÉRIFIÉ>'::uuid
-      and account.email_confirmed_at is not null
-   returning profile.user_id, profile.role;
-   ```
+6. Pour le premier administrateur, suivre la [procédure de l’audit des rôles](audit-roles-lot-2.md). Le [script opérateur](../supabase/bootstrap_first_admin.sql) contrôle le compte, refuse une seconde création de premier administrateur et révoque les sessions préexistantes lors de l’attribution. L’ouverture de l’administration à des utilisateurs réels reste conditionnée à la protection renforcée décrite dans le rapport.
 
 ## Vérifier le code
 

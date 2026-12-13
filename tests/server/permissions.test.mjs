@@ -174,6 +174,64 @@ test('enforces profile ownership, private roles and session revocation in Postgr
       db.query('select * from public.kouspam_admin_users()'),
       { code: 'PT401' },
     );
+    // Trusted fixture promotion does not expose the administration to a driver.
+    await db.exec(
+      `reset role; update public.kouspam_profiles set role='driver' where user_id='${bob}'; set role authenticated;`,
+    );
+    await authenticate(bob, bobSession);
+    assert.equal(
+      (await db.query('select * from public.kouspam_profile()')).rows[0].role,
+      'driver',
+    );
+    await assert.rejects(
+      db.query('select * from public.kouspam_admin_users()'),
+      { code: '42501' },
+    );
+    await db.query(
+      "select public.kouspam_update_profile('Bob chauffeur', 'ht', null)",
+    );
+    assert.equal(
+      (await db.query('select * from public.kouspam_profile()')).rows[0]
+        .display_name,
+      'Bob chauffeur',
+    );
+
+    const bootstrap = await readFile(
+      'supabase/bootstrap_first_admin.sql',
+      'utf8',
+    );
+    const firstAdmin = (id) =>
+      bootstrap.replace(
+        "target uuid := '00000000-0000-0000-0000-000000000000'",
+        `target uuid := '${id}'`,
+      );
+    await db.exec('reset role;');
+    await assert.rejects(db.exec(bootstrap), /Set the verified account UUID/);
+    await db.exec('rollback;');
+    await assert.rejects(
+      db.exec(firstAdmin(bob)),
+      /An administrator already exists/,
+    );
+    await db.exec('rollback;');
+    await db.exec(
+      `update public.kouspam_profiles set role='passenger' where user_id in ('${alice}','${bob}');`,
+    );
+    await db.exec(firstAdmin(bob));
+    assert.equal(
+      (
+        await db.query(
+          'select count(*)::integer as n from auth.sessions where user_id=$1',
+          [bob],
+        )
+      ).rows[0].n,
+      0,
+    );
+    const created = (
+      await db.query(
+        "select user_id from public.kouspam_profiles where role='admin'",
+      )
+    ).rows;
+    assert.deepEqual(created, [{ user_id: bob }]);
   } finally {
     await db.close();
   }
