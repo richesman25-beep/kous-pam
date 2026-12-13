@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { handleAccount } from '../../server/accounts.mjs';
 
-const { Request, Response } = globalThis;
+const { Request, Response, DOMException } = globalThis;
 const origin = 'https://staging.example.test';
 const settings = {
   KOUSPAM_AUTH_ORIGIN: origin,
@@ -185,4 +185,96 @@ test('SQL rejection of a revoked session clears the stale cookie on mutations', 
   );
   assert.equal(response.status, 401);
   assert.match(response.headers.get('set-cookie'), /Max-Age=0/);
+});
+
+test('passes the modern publishable key only as apikey and safely reports email and database failures', async () => {
+  for (const [message, reason] of [
+    ['Error sending confirmation email', 'email_delivery'],
+    [
+      '535 5.7.8 Username and Password not accepted (Google BadCredentials)',
+      'email_delivery',
+    ],
+    ['Database error saving new user', 'database'],
+  ]) {
+    const events = [];
+    const result = await handleAccount(
+      request({
+        action: 'signup',
+        email: confirmed.email,
+        password: 'fixture-password-strong',
+      }),
+      settings,
+      (url, init) => {
+        assert.match(url, /\/auth\/v1\/signup\?/);
+        assert.equal(init.headers.apikey, settings.KOUSPAM_SUPABASE_PUBLIC_KEY);
+        assert.equal(init.headers.Authorization, undefined);
+        return Response.json(
+          {
+            msg: message,
+            error_code: 'unexpected_failure',
+            details: 'private detail should never be logged',
+          },
+          { status: 500 },
+        );
+      },
+      (event) => events.push(event),
+    );
+    const incident = result.headers.get('x-kouspam-incident');
+    assert.match(incident, /^[a-f0-9-]{36}$/);
+    assert.equal(result.status, 503);
+    assert.deepEqual(await result.json(), { error: 'unavailable' });
+    assert.deepEqual(events, [
+      {
+        event: 'kouspam_account_failure',
+        incident,
+        operation: '/auth/v1/signup',
+        reason,
+        upstreamStatus: 500,
+      },
+    ]);
+  }
+});
+
+test('a rejected Supabase API key is an outage, while a credential rejection stays generic', async () => {
+  for (const [payload, status, expected] of [
+    [{ message: 'Invalid API key' }, 401, 503],
+    [
+      { error_code: 'invalid_credentials', msg: 'Invalid login credentials' },
+      400,
+      401,
+    ],
+  ]) {
+    const events = [];
+    const result = await handleAccount(
+      request({
+        action: 'login',
+        email: confirmed.email,
+        password: 'fixture-password-strong',
+      }),
+      settings,
+      () => Response.json(payload, { status }),
+      (event) => events.push(event),
+    );
+    assert.equal(result.status, expected);
+    assert.deepEqual(
+      events.map((event) => event.reason),
+      expected === 503 ? ['api_key_rejected'] : [],
+    );
+  }
+});
+
+test('distinguishes an Auth network timeout from a provider response without logging request data', async () => {
+  const events = [];
+  const result = await handleAccount(
+    request({ action: 'recover', email: confirmed.email }),
+    settings,
+    () => {
+      throw new DOMException('Private provider destination', 'TimeoutError');
+    },
+    (event) => events.push(event),
+  );
+  assert.equal(result.status, 503);
+  assert.equal(events[0].reason, 'provider_timeout');
+  assert.equal(events[0].operation, '/auth/v1/recover');
+  assert.doesNotMatch(JSON.stringify(events), /Private provider destination|@/);
 });

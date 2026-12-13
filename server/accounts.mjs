@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { URL } from 'node:url';
 
-const { Response, TextDecoder, TextEncoder, fetch, AbortSignal } = globalThis;
+const { Response, TextDecoder, TextEncoder, fetch, AbortSignal, console } =
+  globalThis;
 
 const SESSION = '__Host-kouspam-session';
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -11,7 +13,7 @@ function sessionCookie(token, age) {
   return `${SESSION}=${token}; Path=/; Max-Age=${age}; Secure; HttpOnly; SameSite=Strict`;
 }
 
-function response(status, data, cookie) {
+function response(status, data, cookie, incident) {
   const headers = {
     'Cache-Control': 'private, no-store',
     'X-Robots-Tag': 'noindex, nofollow',
@@ -19,6 +21,8 @@ function response(status, data, cookie) {
     'X-Content-Type-Options': 'nosniff',
   };
   if (cookie) headers['Set-Cookie'] = cookie;
+  if (status === 405) headers.Allow = 'POST';
+  if (incident) headers['X-KousPam-Incident'] = incident;
   return Response.json(data, { status, headers });
 }
 
@@ -39,6 +43,34 @@ function configuration(env) {
     // Keep the public site usable when no account service is configured.
   }
   return null;
+}
+
+async function providerFailure(result, operation) {
+  const body = await result
+    .clone()
+    .json()
+    .catch(() => null);
+  const code = result.headers.get('x-sb-error-code') || body?.error_code;
+  const message = String(body?.msg || body?.message || '');
+  if (
+    result.status === 401 &&
+    /^(?:invalid api key|no api key found in request|api key is missing)$/i.test(
+      message.trim().replace(/\.$/, ''),
+    )
+  )
+    return 'api_key_rejected';
+  if (code === 'signup_disabled' || code === 'email_provider_disabled')
+    return 'signup_disabled';
+  if (result.status < 500) return null;
+  if (
+    /error (?:sending|sending a) (?:confirmation|recovery|reset|password recovery) (?:email|mail)|error sending email|smtp|535 5\.7\.8|badcredentials/i.test(
+      message,
+    )
+  )
+    return 'email_delivery';
+  if (operation.startsWith('/rest/') || /^database error/i.test(message))
+    return 'database';
+  return 'provider_unavailable';
 }
 
 async function readBody(request) {
@@ -63,10 +95,32 @@ async function readBody(request) {
   return value;
 }
 
-export async function handleAccount(request, env, call = fetch) {
+export async function handleAccount(
+  request,
+  env,
+  call = fetch,
+  report = (event) => console.error(JSON.stringify(event)),
+) {
+  let incident;
+  function note(operation, reason, upstreamStatus) {
+    incident ??= randomUUID();
+    report({
+      event: 'kouspam_account_failure',
+      incident,
+      operation,
+      reason,
+      upstreamStatus,
+    });
+  }
+  function unavailable(cookie) {
+    return response(503, { error: 'unavailable' }, cookie, incident);
+  }
   if (request.method !== 'POST') return response(405, { error: 'request' });
   const config = configuration(env);
-  if (!config) return response(503, { error: 'unavailable' });
+  if (!config) {
+    note('configuration', 'missing_or_invalid_environment');
+    return unavailable();
+  }
   if (
     request.headers.get('origin') !== config.site ||
     request.headers.get('content-type')?.split(';')[0] !== 'application/json'
@@ -97,16 +151,41 @@ export async function handleAccount(request, env, call = fetch) {
     password.length >= 12 && new TextEncoder().encode(password).length <= 72;
   const emailRedirect = `${config.site}/${language}/compte/`;
 
-  function upstream(path, { method = 'POST', data, access } = {}) {
+  async function upstream(path, { method = 'POST', data, access } = {}) {
     const headers = { apikey: config.key, 'Content-Type': 'application/json' };
     if (access) headers.Authorization = `Bearer ${access}`;
-    return call(config.service + path, {
-      method,
-      headers,
-      redirect: 'error',
-      signal: AbortSignal.timeout(8000),
-      body: data === undefined ? undefined : JSON.stringify(data),
-    });
+    const operation = path.split('?')[0];
+    let result;
+    try {
+      result = await call(config.service + path, {
+        method,
+        headers,
+        redirect: 'error',
+        signal: AbortSignal.timeout(8000),
+        body: data === undefined ? undefined : JSON.stringify(data),
+      });
+    } catch (error) {
+      note(
+        operation,
+        error?.name === 'TimeoutError'
+          ? 'provider_timeout'
+          : 'provider_connection',
+      );
+      throw error;
+    }
+    if (
+      result.status >= 500 ||
+      (!access &&
+        (result.status === 401 ||
+          result.status === 422 ||
+          result.status === 400))
+    ) {
+      const reason = await providerFailure(result, operation);
+      if (reason) note(operation, reason, result.status);
+      if (reason === 'api_key_rejected' || reason === 'signup_disabled')
+        throw new Error('Provider configuration rejected');
+    }
+    return result;
   }
   function rpc(name, data = {}) {
     return upstream('/rest/v1/rpc/' + name, { data, access: token });
@@ -124,7 +203,7 @@ export async function handleAccount(request, env, call = fetch) {
           data: signup ? { email, password, data: { language } } : { email },
         },
       );
-      if (result.status >= 500) return response(503, { error: 'unavailable' });
+      if (result.status >= 500) return unavailable();
       // Identical response for registered, unregistered and throttled addresses.
       return response(202, { ok: true });
     }
@@ -151,18 +230,11 @@ export async function handleAccount(request, env, call = fetch) {
             : { email, password },
         },
       );
+      if (result.status >= 500) return unavailable();
       if (!result.ok)
-        return response(
-          result.status >= 500 ? 503 : result.status === 429 ? 429 : 401,
-          {
-            error:
-              result.status >= 500
-                ? 'unavailable'
-                : result.status === 429
-                  ? 'rate'
-                  : 'credentials',
-          },
-        );
+        return response(result.status === 429 ? 429 : 401, {
+          error: result.status === 429 ? 'rate' : 'credentials',
+        });
       const {
         access_token: access,
         expires_in: expires,
@@ -174,7 +246,7 @@ export async function handleAccount(request, env, call = fetch) {
         !Number.isFinite(expires) ||
         expires < 1
       ) {
-        return response(503, { error: 'unavailable' });
+        return unavailable();
       }
       if (verify && body.mode === 'recovery') {
         const updated = await upstream('/auth/v1/user', {
@@ -186,8 +258,7 @@ export async function handleAccount(request, env, call = fetch) {
         const revoked = await upstream('/auth/v1/logout?scope=global', {
           access,
         });
-        if (!revoked.ok)
-          return response(503, { error: 'unavailable' }, sessionCookie('', 0));
+        if (!revoked.ok) return unavailable(sessionCookie('', 0));
         return response(200, { ok: true }, sessionCookie('', 0));
       }
       return response(
@@ -228,7 +299,7 @@ export async function handleAccount(request, env, call = fetch) {
     });
     if (identity.status === 401 || identity.status === 403)
       return reset(sessionCookie('', 0));
-    if (!identity.ok) return response(503, { error: 'unavailable' });
+    if (!identity.ok) return unavailable();
     const user = await identity.json();
     if (!user.email_confirmed_at) return reset(sessionCookie('', 0));
 
@@ -289,12 +360,11 @@ export async function handleAccount(request, env, call = fetch) {
         return response(400, { error: 'request' });
     }
     if (result.status === 401) return reset(sessionCookie('', 0));
-    if (!result.ok)
-      return response(result.status === 403 ? 403 : 503, {
-        error: result.status === 403 ? 'forbidden' : 'unavailable',
-      });
+    if (result.status === 403) return response(403, { error: 'forbidden' });
+    if (!result.ok) return unavailable();
     return response(200, { ok: true });
   } catch {
-    return response(503, { error: 'unavailable' });
+    if (!incident) note('gateway', 'unexpected_response');
+    return unavailable();
   }
 }
