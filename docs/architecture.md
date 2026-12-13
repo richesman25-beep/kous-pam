@@ -55,4 +55,8 @@ Les futures annonces sont limitées aux articles français publiés et validés,
 
 ## Choix technique du lot 2
 
-Supabase Auth et PostgreSQL fournissent la confirmation e-mail, la récupération et les contraintes SQL. Une passerelle Netlify de même origine isole les jetons du navigateur. Le rôle et la validité de la session sont vérifiés dans des fonctions SQL à privilège limité. Les comptes sont développés sur une branche séparée et leur mise en service dépend des contrôles de préproduction. Voir le [guide du lot 2](lot-2-authentification.md).
+Supabase Auth et PostgreSQL fournissent la confirmation e-mail, la récupération et les contraintes SQL. Une passerelle Netlify de même origine isole les jetons du navigateur. Le rôle et la validité de la session sont vérifiés dans des fonctions SQL à privilège limité. La mise en service des comptes dépend des contrôles de préproduction. Voir le [guide du lot 2](lot-2-authentification.md).
+
+## Architecture officielle confirmée le 13 décembre 2026
+
+React, TypeScript et Vite constituent l’interface. Netlify héberge le site et la passerelle serveur. Supabase Auth et PostgreSQL constituent le lot 2. Supabase Realtime et Supabase Storage sont réservés aux fonctionnalités prévues par les lots correspondants. La préparation Google AdSense et l’exclusion des espaces privés de la publicité restent permanentes. Voir la [procédure de mise en service Supabase](supabase-mise-en-service.md).
