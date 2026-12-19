@@ -262,3 +262,19 @@ for (const language of languages) {
   );
 }
 await unlink('dist/account.html');
+
+const mapTemplate = await readFile('dist/carte.html', 'utf8');
+for (const language of languages) {
+  await write(
+    `dist/${language}/carte/index.html`,
+    mapTemplate
+      .replace('lang="fr"', `lang="${language}"`)
+      .replace(
+        'Carte et itinéraires · KousPam',
+        language === 'ht'
+          ? 'Kat ak trajè · KousPam'
+          : 'Carte et itinéraires · KousPam',
+      ),
+  );
+}
+await unlink('dist/carte.html');

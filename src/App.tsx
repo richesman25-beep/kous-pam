@@ -191,6 +191,9 @@ export function App({ language }: { language: Language }) {
             <a href={`/${language}/a-propos/`}>{copy.about}</a>
             <a href={`/${language}/contact/`}>{copy.contact}</a>
             <a href={`/${language}/compte/`}>{copy.account}</a>
+            <a href={`/${language}/carte/`}>
+              {language === 'fr' ? 'Carte et itinéraires' : 'Kat ak trajè'}
+            </a>
             <a href={`/${language}/aide/`}>{copy.help}</a>
             <a href={`/${language}/magazine/`}>Magazine</a>
           </nav>
