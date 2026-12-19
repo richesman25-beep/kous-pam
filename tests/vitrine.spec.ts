@@ -91,9 +91,9 @@ test('fits the responsive matrix in both languages', async ({ page }) => {
     await page.getByRole('link', { name: language }).click();
     for (const width of viewportWidths) {
       await page.setViewportSize({ width, height: 900 });
-      expect(
-        await page.evaluate(() => document.documentElement.scrollWidth),
-      ).toBeLessThanOrEqual(width);
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+        .toBeLessThanOrEqual(width);
       for (const target of await page
         .locator('.languages a, .menu-toggle:visible, .action')
         .all()) {
