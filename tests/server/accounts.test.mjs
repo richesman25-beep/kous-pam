@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import test from 'node:test';
 import { handleAccount } from '../../server/accounts.mjs';
 
@@ -11,6 +12,12 @@ const settings = {
 };
 const token = 'test.session.fixture.value';
 const cookie = `__Host-kouspam-session=${token}`;
+const fixtureUid = '9fdc49dc-44bf-48b8-9ca5-92b9ff10c973';
+const factorId = '811a68d2-a332-46a7-b730-0368a25aff49';
+const challengeId = '57a52bd4-de94-4f1c-9797-06c7d5c6c521';
+const pending = { id: factorId, factor_type: 'totp', status: 'unverified' };
+const trustedAal2Fixture = `test.${Buffer.from(JSON.stringify({ aal: 'aal2', sub: fixtureUid })).toString('base64url')}.fixture`;
+
 const confirmed = {
   email: 'user@example.test',
   email_confirmed_at: '2026-12-11',
@@ -143,10 +150,13 @@ test('rejects weak replacement passwords before consuming recovery links and rev
 
 test('uses the session identity and maps a database permission denial to 403', async () => {
   const result = await handleAccount(
-    request({ action: 'users', role: 'admin' }, { sessionCookie: cookie }),
+    request(
+      { action: 'users', role: 'admin' },
+      { sessionCookie: `__Host-kouspam-session=${trustedAal2Fixture}` },
+    ),
     settings,
     (url, init) => {
-      assert.equal(init.headers.Authorization, `Bearer ${token}`);
+      assert.equal(init.headers.Authorization, `Bearer ${trustedAal2Fixture}`);
       if (url.endsWith('/auth/v1/user')) return Response.json(confirmed);
       assert.match(url, /kouspam_admin_users$/);
       assert.deepEqual(JSON.parse(init.body), {});
@@ -277,4 +287,127 @@ test('distinguishes an Auth network timeout from a provider response without log
   assert.equal(events[0].reason, 'provider_timeout');
   assert.equal(events[0].operation, '/auth/v1/recover');
   assert.doesNotMatch(JSON.stringify(events), /Private provider destination|@/);
+});
+
+test('the gateway denies password-only admin requests before the administrative RPC', async () => {
+  const result = await handleAccount(
+    request({ action: 'users', aal: 'aal2' }, { sessionCookie: cookie }),
+    settings,
+    (url) => {
+      assert.match(url, /auth\/v1\/user$/);
+      return Response.json(confirmed);
+    },
+  );
+  assert.equal(result.status, 403);
+  assert.deepEqual(await result.json(), { error: 'mfa_required' });
+});
+
+test('TOTP challenge consumes an exact six-digit code and upgrades only the HttpOnly cookie', async () => {
+  const calls = [];
+  const result = await handleAccount(
+    request(
+      { action: 'mfa-verify', factorId, code: '012345' },
+      { sessionCookie: cookie },
+    ),
+    settings,
+    (url, init) => {
+      const path = new globalThis.URL(url).pathname;
+      calls.push(path);
+      if (path.endsWith('/user'))
+        return Response.json({
+          ...confirmed,
+          id: fixtureUid,
+          factors: [pending],
+        });
+      if (path.endsWith('/challenge'))
+        return Response.json({ id: challengeId });
+      assert.deepEqual(JSON.parse(init.body), {
+        challenge_id: challengeId,
+        code: '012345',
+      });
+      return Response.json({
+        access_token: trustedAal2Fixture,
+        refresh_token: 'private',
+        expires_in: 3600,
+      });
+    },
+  );
+  assert.deepEqual(calls, [
+    '/auth/v1/user',
+    `/auth/v1/factors/${factorId}/challenge`,
+    `/auth/v1/factors/${factorId}/verify`,
+  ]);
+  assert.equal(result.status, 200);
+  assert.match(
+    result.headers.get('set-cookie'),
+    /Max-Age=3600; Secure; HttpOnly; SameSite=Strict/,
+  );
+  assert.deepEqual(await result.json(), { ok: true });
+});
+
+test('profiles can resume a first TOTP without exposing its secret or treating it as verified', async () => {
+  for (const role of ['passenger', 'admin']) {
+    const profile = { role };
+    const result = await handleAccount(
+      request({ action: 'profile' }, { sessionCookie: cookie }),
+      settings,
+      (url) =>
+        url.endsWith('/user')
+          ? Response.json({
+              ...confirmed,
+              factors: [{ ...pending, secret: 'fixture-only' }],
+            })
+          : Response.json([profile]),
+    );
+    assert.equal(result.status, 200);
+    assert.deepEqual(await result.json(), {
+      email: confirmed.email,
+      profile,
+      mfa: {
+        aal2: false,
+        factors: [],
+        adminReady: false,
+        pendingFactorId: role === 'passenger' ? factorId : null,
+      },
+    });
+  }
+});
+
+test('password-only sessions cannot use a pending TOTP in place of an existing verified factor', async () => {
+  const result = await handleAccount(
+    request(
+      { action: 'mfa-verify', factorId, code: '012345' },
+      { sessionCookie: cookie },
+    ),
+    settings,
+    (url) => {
+      assert.match(url, /auth\/v1\/user$/);
+      return Response.json({
+        ...confirmed,
+        factors: [pending, { ...pending, id: challengeId, status: 'verified' }],
+      });
+    },
+  );
+  assert.equal(result.status, 403);
+  assert.deepEqual(await result.json(), { error: 'mfa_failed' });
+});
+
+test('enrollment discards provider SVG and returns only private data needed to display a local QR', async () => {
+  const secret = 'ABCDEFGHIJKLMNOP';
+  const uri = 'otpauth://totp/KousPam:fixture?secret=' + secret;
+  const result = await handleAccount(
+    request({ action: 'mfa-enroll' }, { sessionCookie: cookie }),
+    settings,
+    (url) => {
+      if (url.endsWith('/user')) return Response.json(confirmed);
+      assert.match(url, /auth\/v1\/factors$/);
+      return Response.json({
+        id: factorId,
+        totp: { uri, secret, qr_code: '<unsafe-fixture />' },
+      });
+    },
+  );
+  assert.equal(result.status, 200);
+  assert.match(result.headers.get('cache-control'), /no-store/);
+  assert.deepEqual(await result.json(), { factorId, uri, secret });
 });

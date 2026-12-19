@@ -113,3 +113,129 @@ test('a passenger can save a private profile and record driver interest without 
     page.getByRole('button', { name: 'Se connecter' }),
   ).toBeVisible();
 });
+
+test('password-only administration stays hidden until an approved MFA session is returned', async ({
+  page,
+}) => {
+  let verified = false;
+  const factor = {
+    id: 'dbcc0134-5f8b-4dd6-9bea-013578d4ece1',
+    label: 'Authentificateur principal',
+  };
+  await page.route('**/api/compte', async (route) => {
+    const input = route.request().postDataJSON();
+    if (input.action === 'profile') {
+      await route.fulfill({
+        json: {
+          email: 'admin@example.test',
+          profile: {
+            display_name: 'Admin',
+            role: 'admin',
+            phone: null,
+            language: 'fr',
+            driver_requested: false,
+          },
+          mfa: { aal2: verified, adminReady: verified, factors: [factor] },
+        },
+      });
+    } else if (input.action === 'mfa-verify') {
+      expect(input.factorId).toBe(factor.id);
+      if (input.code === '654321') {
+        await route.fulfill({ status: 400, json: { error: 'mfa_failed' } });
+      } else {
+        expect(input.code).toBe('012345');
+        verified = true;
+        await route.fulfill({ json: { ok: true } });
+      }
+    } else if (input.action === 'users') {
+      expect(verified).toBe(true);
+      await route.fulfill({ json: { users: [] } });
+    } else throw new Error('Unexpected MFA action');
+  });
+  await page.goto('/fr/compte/');
+  await expect(
+    page.getByRole('heading', { name: 'Vérifier l’accès administrateur' }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Voir les utilisateurs' }),
+  ).toHaveCount(0);
+  await page.getByLabel('Code à six chiffres').fill('654321');
+  await page.getByRole('button', { name: 'Vérifier le code' }).click();
+  await expect(page.getByRole('alert')).toContainText(
+    'La vérification a échoué',
+  );
+  await page.getByLabel('Code à six chiffres').fill('012345');
+  await page.getByRole('button', { name: 'Vérifier le code' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Administration' }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Voir les utilisateurs' }).click();
+  await expect(page.getByText('Aucun compte à afficher.')).toBeVisible();
+});
+
+test('enrollment renders a local QR and resumes verification after a reload in Creole', async ({
+  page,
+}) => {
+  let enrolled = false;
+  let verified = false;
+  const origins = new Set<string>();
+  page.on('request', (request) => origins.add(new URL(request.url()).origin));
+  const factorId = '9f2b05fe-7ee3-4d25-8c36-46081b5b7a49';
+  const secret = 'ABCDEFGHIJKLMNOP';
+  await page.route('**/api/compte', async (route) => {
+    const input = route.request().postDataJSON();
+    if (input.action === 'profile') {
+      await route.fulfill({
+        json: {
+          email: 'fixture@example.test',
+          profile: {
+            display_name: 'Pasaje',
+            role: 'passenger',
+            phone: null,
+            language: 'ht',
+            driver_requested: false,
+          },
+          mfa: {
+            aal2: verified,
+            adminReady: false,
+            factors: verified ? [{ id: factorId, label: 'KousPam' }] : [],
+            pendingFactorId: enrolled && !verified ? factorId : null,
+          },
+        },
+      });
+    } else if (input.action === 'mfa-enroll') {
+      enrolled = true;
+      await route.fulfill({
+        json: {
+          factorId,
+          secret,
+          uri: `otpauth://totp/KousPam:fixture?secret=${secret}`,
+        },
+      });
+    } else if (input.action === 'mfa-verify') {
+      expect(input).toMatchObject({ factorId, code: '012345' });
+      verified = true;
+      await route.fulfill({ json: { ok: true } });
+    } else throw new Error('Unexpected enrollment action');
+  });
+  await page.goto('/ht/compte/');
+  await page.getByText('Verifikasyon an de etap', { exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Konfigire yon otantifikatè' })
+    .click();
+  await expect(
+    page.getByRole('img', { name: 'Kòd QR pou konfigire otantifikatè a' }),
+  ).toBeVisible();
+  await expect(page.getByText(secret)).toBeVisible();
+  await expect(page.getByLabel('Kòd sis chif la')).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(secret)).toHaveCount(0);
+  await expect(page.getByLabel('Kòd sis chif la')).toBeVisible();
+  await page.getByLabel('Kòd sis chif la').fill('012345');
+  await page.getByRole('button', { name: 'Verifye kòd la' }).click();
+  await expect(page.getByRole('status')).toContainText(
+    'Dezyèm faktè a verifye',
+  );
+  await expect(page.getByText(secret)).toHaveCount(0);
+  expect([...origins]).toEqual([new URL(page.url()).origin]);
+});

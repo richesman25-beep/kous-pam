@@ -1,10 +1,21 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/manrope';
 import '../styles.css';
 import './styles.css';
 import { copy } from './copy';
+
+const TotpQr = lazy(() =>
+  import('./TotpQr').then((module) => ({ default: module.TotpQr })),
+);
 import type { Language } from '../content';
 
 type Role = 'passenger' | 'driver' | 'admin';
@@ -15,7 +26,14 @@ type Profile = {
   role: Role;
   driver_requested: boolean;
 };
-type Account = { email: string; profile: Profile };
+type Mfa = {
+  aal2: boolean;
+  adminReady: boolean;
+  factors: Array<{ id: string; label: string }>;
+  pendingFactorId: string | null;
+};
+type Enrollment = { factorId: string; uri: string; secret: string };
+type Account = { email: string; profile: Profile; mfa?: Mfa };
 type User = Profile & { user_id: string; created_at: string };
 type Mode = 'login' | 'signup' | 'recover' | 'email' | 'recovery';
 type Failure =
@@ -25,7 +43,9 @@ type Failure =
   | 'rate'
   | 'forbidden'
   | 'session'
-  | 'logout_unconfirmed';
+  | 'logout_unconfirmed'
+  | 'mfa_required'
+  | 'mfa_failed';
 const failures = new Set([
   'input',
   'credentials',
@@ -34,6 +54,8 @@ const failures = new Set([
   'forbidden',
   'session',
   'logout_unconfirmed',
+  'mfa_required',
+  'mfa_failed',
 ]);
 
 async function accountApi<T>(data: Record<string, unknown>): Promise<T> {
@@ -73,6 +95,7 @@ function AccountPage({ language }: { language: Language }) {
   const [error, setError] = useState('');
   const [users, setUsers] = useState<User[] | null>(null);
   const [more, setMore] = useState(false);
+  const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
   const actionPending = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
 
@@ -109,6 +132,7 @@ function AccountPage({ language }: { language: Language }) {
       if (id === 'session' || id === 'logout_unconfirmed') {
         setAccount(null);
         setUsers(null);
+        setEnrollment(null);
         setMode('login');
       }
       setError(t[id] || t.unavailable);
@@ -165,19 +189,144 @@ function AccountPage({ language }: { language: Language }) {
     });
   }
 
+  function startEnrollment() {
+    void perform(async () =>
+      setEnrollment(await accountApi<Enrollment>({ action: 'mfa-enroll' })),
+    );
+  }
+
+  function verifyMfa(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    void perform(async () => {
+      await accountApi({
+        action: 'mfa-verify',
+        factorId:
+          enrollment?.factorId ??
+          account?.mfa?.pendingFactorId ??
+          fields.get('factor'),
+        code: fields.get('code'),
+      });
+      form.reset();
+      setEnrollment(null);
+      await refresh();
+      setMessage(t.mfaReady);
+    });
+  }
+
   function listUsers() {
     void perform(async () => {
       const last = users?.at(-1);
-      const result = await accountApi<{ users: User[] }>({
-        action: 'users',
-        cursor: last ? { at: last.created_at, id: last.user_id } : null,
-      });
+      let result;
+      try {
+        result = await accountApi<{ users: User[] }>({
+          action: 'users',
+          cursor: last ? { at: last.created_at, id: last.user_id } : null,
+        });
+      } catch (problem) {
+        setUsers(null);
+        setMore(false);
+        if (
+          problem instanceof Error &&
+          ['forbidden', 'mfa_required'].includes(problem.message)
+        )
+          await refresh();
+        throw problem;
+      }
       setUsers([...(users ?? []), ...result.users]);
       setMore(result.users.length === 25);
     });
   }
 
   const profile = account?.profile;
+  const mfa = account?.mfa;
+  const adminLocked =
+    profile?.role === 'admin' && (!mfa?.aal2 || !mfa.adminReady);
+  const factors = mfa?.factors ?? [];
+  const pendingFactorId = mfa?.pendingFactorId;
+  const showVerify =
+    Boolean(enrollment || pendingFactorId) ||
+    (factors.length > 0 && (!mfa?.aal2 || adminLocked));
+  const factorPanel = mfa && (
+    <>
+      <p>{t.mfaDetails}</p>
+      {adminLocked && <p>{t.mfaAdminApproval}</p>}
+      {mfa.aal2 && <p>{t.mfaReady}</p>}
+      {enrollment && (
+        <div className="account-enrollment">
+          <p>{t.mfaScan}</p>
+          <Suspense fallback={<p role="status">{t.working}</p>}>
+            <TotpQr uri={enrollment.uri} label={t.mfaQr} />
+          </Suspense>
+          <p>
+            {t.mfaSecret}
+            <br />
+            <code>{enrollment.secret}</code>
+          </p>
+        </div>
+      )}
+      {!enrollment && pendingFactorId && <p>{t.mfaResume}</p>}
+      {showVerify && (
+        <form className="account-form" onSubmit={verifyMfa}>
+          {!enrollment && !pendingFactorId && (
+            <label>
+              {t.mfaFactor}
+              <select name="factor" required>
+                {factors.map((factor, index) => (
+                  <option key={factor.id} value={factor.id}>
+                    {factor.label || `${t.mfaFactor} ${index + 1}`}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label>
+            {t.mfaCode}
+            <input
+              name="code"
+              type="text"
+              autoComplete="one-time-code"
+              inputMode="numeric"
+              minLength={6}
+              maxLength={6}
+              pattern="[0-9]{6}"
+              required
+            />
+          </label>
+          <button className="action action--primary" disabled={busy}>
+            {t.mfaVerify}
+          </button>
+        </form>
+      )}
+      {enrollment && (
+        <button
+          className="action account-secondary"
+          type="button"
+          disabled={busy}
+          onClick={() => setEnrollment(null)}
+        >
+          {t.mfaCancel}
+        </button>
+      )}
+      {!enrollment &&
+        profile?.role !== 'admin' &&
+        (!factors.length || mfa.aal2) && (
+          <button
+            className="action account-secondary"
+            type="button"
+            disabled={busy}
+            onClick={startEnrollment}
+          >
+            {factors.length
+              ? t.mfaBackup
+              : pendingFactorId
+                ? t.mfaRestart
+                : t.mfaEnroll}
+          </button>
+        )}
+    </>
+  );
   const confirmation = mode === 'email' || mode === 'recovery';
   const submitLabel =
     mode === 'email' ? t.verify : mode === 'recovery' ? t.change : t[mode];
@@ -220,7 +369,7 @@ function AccountPage({ language }: { language: Language }) {
           {t.home}
         </a>
         <h1 tabIndex={-1} ref={heading}>
-          {profile ? t[profile.role] : t.title}
+          {adminLocked ? t.mfaAdminLocked : profile ? t[profile.role] : t.title}
         </h1>
         {error && (
           <p className="account-error" role="alert">
@@ -237,6 +386,20 @@ function AccountPage({ language }: { language: Language }) {
         ) : profile ? (
           <>
             <p>{account?.email}</p>
+            {mfa &&
+              (adminLocked ? (
+                <section className="account-panel" aria-label={t.mfa}>
+                  {factorPanel}
+                </section>
+              ) : (
+                <details
+                  className="account-panel account-security"
+                  open={showVerify}
+                >
+                  <summary>{t.mfa}</summary>
+                  {factorPanel}
+                </details>
+              ))}
             <form className="account-form" onSubmit={save}>
               <label>
                 {t.name}
@@ -271,56 +434,57 @@ function AccountPage({ language }: { language: Language }) {
                 {t.save}
               </button>
             </form>
-            <section className="account-panel">
-              {profile.role === 'admin' ? (
-                <>
-                  <h2>{t.users}</h2>
-                  {users?.length === 0 && <p>{t.empty}</p>}
-                  {Boolean(users?.length) && (
-                    <ul>
-                      {users?.map((user) => (
-                        <li key={user.user_id}>
-                          {user.display_name || user.user_id} · {t[user.role]}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {(!users || more) && (
-                    <button
-                      type="button"
-                      className="action account-secondary"
-                      disabled={busy}
-                      onClick={listUsers}
-                    >
-                      {users ? t.next : t.users}
-                    </button>
-                  )}
-                </>
-              ) : (
-                <>
-                  <p>{t.future}</p>
-                  {profile.driver_requested && profile.role === 'passenger' && (
-                    <p>{t.driverPending}</p>
-                  )}
-                  {profile.role === 'passenger' &&
-                    !profile.driver_requested && (
+            {!adminLocked && (
+              <section className="account-panel">
+                {profile.role === 'admin' ? (
+                  <>
+                    <h2>{t.users}</h2>
+                    {users?.length === 0 && <p>{t.empty}</p>}
+                    {Boolean(users?.length) && (
+                      <ul>
+                        {users?.map((user) => (
+                          <li key={user.user_id}>
+                            {user.display_name || user.user_id} · {t[user.role]}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {(!users || more) && (
                       <button
-                        className="action account-secondary"
                         type="button"
+                        className="action account-secondary"
                         disabled={busy}
-                        onClick={() =>
-                          void perform(async () => {
-                            await accountApi({ action: 'driver' });
-                            await refresh();
-                          })
-                        }
+                        onClick={listUsers}
                       >
-                        {t.driverRequest}
+                        {users ? t.next : t.users}
                       </button>
                     )}
-                </>
-              )}
-            </section>
+                  </>
+                ) : (
+                  <>
+                    <p>{t.future}</p>
+                    {profile.driver_requested &&
+                      profile.role === 'passenger' && <p>{t.driverPending}</p>}
+                    {profile.role === 'passenger' &&
+                      !profile.driver_requested && (
+                        <button
+                          className="action account-secondary"
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            void perform(async () => {
+                              await accountApi({ action: 'driver' });
+                              await refresh();
+                            })
+                          }
+                        >
+                          {t.driverRequest}
+                        </button>
+                      )}
+                  </>
+                )}
+              </section>
+            )}
             <button
               type="button"
               className="action account-secondary"
@@ -330,6 +494,7 @@ function AccountPage({ language }: { language: Language }) {
                   await accountApi({ action: 'logout' });
                   setAccount(null);
                   setUsers(null);
+                  setEnrollment(null);
                   setMode('login');
                 })
               }

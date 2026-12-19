@@ -98,3 +98,24 @@
   padding-top: 0.65rem;
   margin-top: 1.5rem;
 }
+
+.account-security > summary {
+  color: var(--green-ink);
+  font-size: 1rem;
+}
+.account-security > p,
+.account-enrollment > p {
+  margin-block: 0.6rem;
+}
+.account-enrollment code {
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+.account-qr {
+  display: block;
+  width: min(100%, 15rem);
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  margin-block: 0.8rem;
+}
