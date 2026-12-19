@@ -15,6 +15,7 @@ const cookie = `__Host-kouspam-session=${token}`;
 const fixtureUid = '9fdc49dc-44bf-48b8-9ca5-92b9ff10c973';
 const factorId = '811a68d2-a332-46a7-b730-0368a25aff49';
 const challengeId = '57a52bd4-de94-4f1c-9797-06c7d5c6c521';
+const pending = { id: factorId, factor_type: 'totp', status: 'unverified' };
 const trustedAal2Fixture = `test.${Buffer.from(JSON.stringify({ aal: 'aal2', sub: fixtureUid })).toString('base64url')}.fixture`;
 
 const confirmed = {
@@ -313,7 +314,11 @@ test('TOTP challenge consumes an exact six-digit code and upgrades only the Http
       const path = new globalThis.URL(url).pathname;
       calls.push(path);
       if (path.endsWith('/user'))
-        return Response.json({ ...confirmed, id: fixtureUid });
+        return Response.json({
+          ...confirmed,
+          id: fixtureUid,
+          factors: [pending],
+        });
       if (path.endsWith('/challenge'))
         return Response.json({ id: challengeId });
       assert.deepEqual(JSON.parse(init.body), {
@@ -338,6 +343,53 @@ test('TOTP challenge consumes an exact six-digit code and upgrades only the Http
     /Max-Age=3600; Secure; HttpOnly; SameSite=Strict/,
   );
   assert.deepEqual(await result.json(), { ok: true });
+});
+
+test('profiles can resume a first TOTP without exposing its secret or treating it as verified', async () => {
+  for (const role of ['passenger', 'admin']) {
+    const profile = { role };
+    const result = await handleAccount(
+      request({ action: 'profile' }, { sessionCookie: cookie }),
+      settings,
+      (url) =>
+        url.endsWith('/user')
+          ? Response.json({
+              ...confirmed,
+              factors: [{ ...pending, secret: 'fixture-only' }],
+            })
+          : Response.json([profile]),
+    );
+    assert.equal(result.status, 200);
+    assert.deepEqual(await result.json(), {
+      email: confirmed.email,
+      profile,
+      mfa: {
+        aal2: false,
+        factors: [],
+        adminReady: false,
+        pendingFactorId: role === 'passenger' ? factorId : null,
+      },
+    });
+  }
+});
+
+test('password-only sessions cannot use a pending TOTP in place of an existing verified factor', async () => {
+  const result = await handleAccount(
+    request(
+      { action: 'mfa-verify', factorId, code: '012345' },
+      { sessionCookie: cookie },
+    ),
+    settings,
+    (url) => {
+      assert.match(url, /auth\/v1\/user$/);
+      return Response.json({
+        ...confirmed,
+        factors: [pending, { ...pending, id: challengeId, status: 'verified' }],
+      });
+    },
+  );
+  assert.equal(result.status, 403);
+  assert.deepEqual(await result.json(), { error: 'mfa_failed' });
 });
 
 test('enrollment discards provider SVG and returns only private data needed to display a local QR', async () => {

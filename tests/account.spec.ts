@@ -173,9 +173,10 @@ test('password-only administration stays hidden until an approved MFA session is
   await expect(page.getByText('Aucun compte à afficher.')).toBeVisible();
 });
 
-test('enrollment renders a local QR and clears the setup key after verification in Creole', async ({
+test('enrollment renders a local QR and resumes verification after a reload in Creole', async ({
   page,
 }) => {
+  let enrolled = false;
   let verified = false;
   const origins = new Set<string>();
   page.on('request', (request) => origins.add(new URL(request.url()).origin));
@@ -198,10 +199,12 @@ test('enrollment renders a local QR and clears the setup key after verification 
             aal2: verified,
             adminReady: false,
             factors: verified ? [{ id: factorId, label: 'KousPam' }] : [],
+            pendingFactorId: enrolled && !verified ? factorId : null,
           },
         },
       });
     } else if (input.action === 'mfa-enroll') {
+      enrolled = true;
       await route.fulfill({
         json: {
           factorId,
@@ -224,6 +227,10 @@ test('enrollment renders a local QR and clears the setup key after verification 
     page.getByRole('img', { name: 'Kòd QR pou konfigire otantifikatè a' }),
   ).toBeVisible();
   await expect(page.getByText(secret)).toBeVisible();
+  await expect(page.getByLabel('Kòd sis chif la')).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(secret)).toHaveCount(0);
+  await expect(page.getByLabel('Kòd sis chif la')).toBeVisible();
   await page.getByLabel('Kòd sis chif la').fill('012345');
   await page.getByRole('button', { name: 'Verifye kòd la' }).click();
   await expect(page.getByRole('status')).toContainText(

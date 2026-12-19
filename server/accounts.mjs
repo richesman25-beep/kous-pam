@@ -320,13 +320,14 @@ export async function handleAccount(
     // Supabase has validated this cookie through /user. The database still
     // authorizes the active session, role and approved TOTP factor separately.
     const aal2 = tokenClaims(token)?.aal === 'aal2';
-    const factors = (Array.isArray(user.factors) ? user.factors : [])
-      .filter(
-        (factor) =>
-          factor.factor_type === 'totp' &&
-          factor.status === 'verified' &&
-          uuidPattern.test(factor.id ?? ''),
-      )
+    const totpFactors = (
+      Array.isArray(user.factors) ? user.factors : []
+    ).filter(
+      (factor) =>
+        factor.factor_type === 'totp' && uuidPattern.test(factor.id ?? ''),
+    );
+    const factors = totpFactors
+      .filter((factor) => factor.status === 'verified')
       .map(({ id, friendly_name }) => ({
         id,
         label:
@@ -355,10 +356,23 @@ export async function handleAccount(
             if (!ready.ok) return mfaFailure(ready);
             adminReady = (await ready.json()) === true;
           }
+          const pendingFactor =
+            profile.role !== 'admin' && factors.length === 0
+              ? totpFactors
+                  .filter((factor) => factor.status === 'unverified')
+                  .sort((a, b) =>
+                    String(b.created_at).localeCompare(String(a.created_at)),
+                  )[0]
+              : undefined;
           return response(200, {
             email: user.email,
             profile,
-            mfa: { aal2, factors, adminReady },
+            mfa: {
+              aal2,
+              factors,
+              adminReady,
+              pendingFactorId: pendingFactor?.id ?? null,
+            },
           });
         }
       case 'save': {
@@ -418,6 +432,13 @@ export async function handleAccount(
           !/^\d{6}$/.test(body.code)
         )
           return response(400, { error: 'input' });
+        const factor = totpFactors.find(({ id }) => id === body.factorId);
+        if (
+          factor?.status !== 'verified' &&
+          (factor?.status !== 'unverified' || (!aal2 && factors.length > 0))
+        ) {
+          return response(403, { error: 'mfa_failed' });
+        }
         const base = '/auth/v1/factors/' + body.factorId;
         const challenge = await upstream(base + '/challenge', {
           access: token,

@@ -30,6 +30,7 @@ type Mfa = {
   aal2: boolean;
   adminReady: boolean;
   factors: Array<{ id: string; label: string }>;
+  pendingFactorId: string | null;
 };
 type Enrollment = { factorId: string; uri: string; secret: string };
 type Account = { email: string; profile: Profile; mfa?: Mfa };
@@ -201,7 +202,10 @@ function AccountPage({ language }: { language: Language }) {
     void perform(async () => {
       await accountApi({
         action: 'mfa-verify',
-        factorId: enrollment?.factorId ?? fields.get('factor'),
+        factorId:
+          enrollment?.factorId ??
+          account?.mfa?.pendingFactorId ??
+          fields.get('factor'),
         code: fields.get('code'),
       });
       form.reset();
@@ -240,8 +244,10 @@ function AccountPage({ language }: { language: Language }) {
   const adminLocked =
     profile?.role === 'admin' && (!mfa?.aal2 || !mfa.adminReady);
   const factors = mfa?.factors ?? [];
+  const pendingFactorId = mfa?.pendingFactorId;
   const showVerify =
-    enrollment !== null || (factors.length > 0 && (!mfa?.aal2 || adminLocked));
+    Boolean(enrollment || pendingFactorId) ||
+    (factors.length > 0 && (!mfa?.aal2 || adminLocked));
   const factorPanel = mfa && (
     <>
       <p>{t.mfaDetails}</p>
@@ -258,19 +264,12 @@ function AccountPage({ language }: { language: Language }) {
             <br />
             <code>{enrollment.secret}</code>
           </p>
-          <button
-            className="action account-secondary"
-            type="button"
-            disabled={busy}
-            onClick={() => setEnrollment(null)}
-          >
-            {t.mfaCancel}
-          </button>
         </div>
       )}
+      {!enrollment && pendingFactorId && <p>{t.mfaResume}</p>}
       {showVerify && (
         <form className="account-form" onSubmit={verifyMfa}>
-          {!enrollment && (
+          {!enrollment && !pendingFactorId && (
             <label>
               {t.mfaFactor}
               <select name="factor" required>
@@ -300,6 +299,16 @@ function AccountPage({ language }: { language: Language }) {
           </button>
         </form>
       )}
+      {enrollment && (
+        <button
+          className="action account-secondary"
+          type="button"
+          disabled={busy}
+          onClick={() => setEnrollment(null)}
+        >
+          {t.mfaCancel}
+        </button>
+      )}
       {!enrollment &&
         profile?.role !== 'admin' &&
         (!factors.length || mfa.aal2) && (
@@ -309,7 +318,11 @@ function AccountPage({ language }: { language: Language }) {
             disabled={busy}
             onClick={startEnrollment}
           >
-            {factors.length ? t.mfaBackup : t.mfaEnroll}
+            {factors.length
+              ? t.mfaBackup
+              : pendingFactorId
+                ? t.mfaRestart
+                : t.mfaEnroll}
           </button>
         )}
     </>
@@ -373,6 +386,20 @@ function AccountPage({ language }: { language: Language }) {
         ) : profile ? (
           <>
             <p>{account?.email}</p>
+            {mfa &&
+              (adminLocked ? (
+                <section className="account-panel" aria-label={t.mfa}>
+                  {factorPanel}
+                </section>
+              ) : (
+                <details
+                  className="account-panel account-security"
+                  open={showVerify}
+                >
+                  <summary>{t.mfa}</summary>
+                  {factorPanel}
+                </details>
+              ))}
             <form className="account-form" onSubmit={save}>
               <label>
                 {t.name}
@@ -407,17 +434,6 @@ function AccountPage({ language }: { language: Language }) {
                 {t.save}
               </button>
             </form>
-            {mfa &&
-              (adminLocked ? (
-                <section className="account-panel" aria-label={t.mfa}>
-                  {factorPanel}
-                </section>
-              ) : (
-                <details className="account-panel account-security">
-                  <summary>{t.mfa}</summary>
-                  {factorPanel}
-                </details>
-              ))}
             {!adminLocked && (
               <section className="account-panel">
                 {profile.role === 'admin' ? (

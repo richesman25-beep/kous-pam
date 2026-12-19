@@ -4,6 +4,9 @@ export const copy = {
     mfaDetails:
       'Utilisez une application d’authentification pour générer les codes de sécurité.',
     mfaEnroll: 'Configurer un authentificateur',
+    mfaRestart: 'Configurer un nouveau QR code',
+    mfaResume:
+      'Ouvrez votre application d’authentification, puis saisissez ici le code affiché pour KousPam.',
     mfaBackup: 'Ajouter un authentificateur de secours',
     mfaScan: 'Scannez le QR code, ou saisissez la clé dans votre application.',
     mfaQr: 'QR code de configuration de l’authentificateur',
@@ -69,6 +72,9 @@ export const copy = {
     mfaDetails:
       'Sèvi ak yon aplikasyon otantifikasyon pou jenere kòd sekirite yo.',
     mfaEnroll: 'Konfigire yon otantifikatè',
+    mfaRestart: 'Konfigire yon nouvo kòd QR',
+    mfaResume:
+      'Konfigirasyon an poko fini. Antre kòd KousPam aplikasyon otantifikasyon w lan ap montre kounye a.',
     mfaBackup: 'Ajoute yon otantifikatè sekou',
     mfaScan: 'Eskane kòd QR la oswa antre kle a nan aplikasyon w lan.',
     mfaQr: 'Kòd QR pou konfigire otantifikatè a',
