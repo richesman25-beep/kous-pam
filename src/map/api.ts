@@ -6,7 +6,7 @@ export type Endpoint = 'from' | 'to';
 export type Place = {
   coords: Coordinates;
   label: string;
-  source: 'manual' | 'gps' | 'geonames' | 'geoapify';
+  source: 'manual' | 'gps' | 'geonames' | 'geoapify' | 'osm_reference';
 };
 export type Route = {
   segments: Coordinates[][];
@@ -56,7 +56,7 @@ export async function mapApi<T>(
     const response = await fetch('/api/cartographie', {
       method: 'POST',
       cache: 'no-store',
-      credentials: 'omit',
+      credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
       signal: controller.signal,

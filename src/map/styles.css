@@ -285,6 +285,11 @@
     800 clamp(1.15rem, 3vw, 1.55rem) Manrope Variable,
     sans-serif;
 }
+.place-reference {
+  display: block;
+  margin-top: 0.15rem;
+  color: #40564a;
+}
 .trip-result p {
   margin: 0.4rem 0 0;
   font-size: 0.82rem;

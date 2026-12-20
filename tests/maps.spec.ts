@@ -10,6 +10,36 @@ test.beforeEach(async ({ page }) => {
   );
 });
 
+test('a road reference is suggested distinctly and requires explicit selection', async ({
+  page,
+}) => {
+  await page.route('**/api/cartographie', (route) =>
+    route.fulfill({
+      json: { routing: true, geocoding: false, moto: true },
+    }),
+  );
+  await page.goto('/fr/carte/');
+  const destination = page.locator('.place-field').last();
+  for (const [query, title] of [
+    ['Grande Savane', 'Grande Savane · piste cartographiée'],
+    ['Labadie', 'Labadie · Chemin de Fort Belly'],
+    ['Bassin Bleu', 'Bassin Bleu · bureau d’information'],
+  ]) {
+    await destination.getByRole('searchbox').fill(query);
+    await destination.getByRole('button', { name: 'Rechercher' }).click();
+    await expect(
+      destination.getByRole('button', { name: new RegExp(title) }),
+    ).toContainText('Repère routier de remplacement');
+    await expect(destination.locator('.place-value')).toHaveCount(0);
+  }
+  await destination
+    .getByRole('button', { name: /Bassin Bleu · bureau d’information/ })
+    .click();
+  await expect(destination.locator('.place-value')).toContainText(
+    'L’accès au lieu reste à vérifier',
+  );
+});
+
 test('denied GPS leaves a searchable, bilingual map tool without advertising', async ({
   page,
 }) => {

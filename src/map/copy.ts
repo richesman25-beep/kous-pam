@@ -43,6 +43,9 @@ export const mapCopy = {
       'Aucun lieu trouvé. Essayez un autre nom ou placez le point sur la carte.',
     localResults:
       'Répertoire des localités. Les numéros de rue ne sont pas disponibles dans ce résultat.',
+    roadReference: 'Repère routier de remplacement',
+    referenceNotice:
+      'Le trajet s’arrête à ce repère. L’accès au lieu reste à vérifier sur place.',
     gpsWorking: 'Recherche de votre position…',
     gpsDenied: 'Autorisation GPS refusée. Choisissez le départ manuellement.',
     gpsUnavailable: 'Position indisponible. Choisissez le départ manuellement.',
@@ -65,8 +68,7 @@ export const mapCopy = {
       no_route:
         'Aucun itinéraire routier fiable trouvé. Vérifiez que les points sont proches d’une route.',
       timeout: 'La connexion au service prend trop de temps. Réessayez.',
-      quota:
-        'Le service a atteint sa limite de requêtes. Réessayez dans un instant.',
+      quota: 'Le service a atteint sa limite de requêtes. Réessayez plus tard.',
       unavailable: 'Le service est momentanément indisponible. Réessayez.',
       not_configured:
         'Le calcul d’itinéraires est indisponible sur cette installation.',
@@ -114,6 +116,9 @@ export const mapCopy = {
     noResults:
       'Nou pa jwenn kote a. Eseye yon lòt non oswa mete pwen an sou kat la.',
     localResults: 'Lis lokalite. Rezilta sa yo pa bay nimewo kay.',
+    roadReference: 'Yon lòt pwen sou wout la',
+    referenceNotice:
+      'Trajè a fini nan pwen sa a. Verifye sou plas kijan pou antre kote a.',
     gpsWorking: 'N ap chèche pozisyon w…',
     gpsDenied: 'Ou pa bay aksè GPS la. Chwazi pwen depa a alamen.',
     gpsUnavailable: 'Pozisyon an pa disponib. Chwazi pwen depa a alamen.',
@@ -134,7 +139,7 @@ export const mapCopy = {
       no_route:
         'Nou pa jwenn yon trajè fyab sou wout. Verifye si pwen yo toupre yon wout.',
       timeout: 'Koneksyon ak sèvis la pran twòp tan. Eseye ankò.',
-      quota: 'Sèvis la rive nan limit demann li. Eseye ankò nan yon ti moman.',
+      quota: 'Sèvis la rive nan limit demann li. Eseye ankò pita.',
       unavailable: 'Sèvis la pa disponib kounye a. Eseye ankò.',
       not_configured: 'Kalkil trajè a pa disponib sou enstalasyon sa a.',
       unsupported_mode: 'Pwofil moto a pa disponib.',

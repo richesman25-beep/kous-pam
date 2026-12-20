@@ -17,7 +17,7 @@ La carte et le calculateur ouvrent sur `/fr/carte/` et `/ht/carte/`. Le lot couv
 | Mapbox                        | Modes Directions `driving`, `driving-traffic`, `cycling` et `walking`. Aucun profil moto dans cette interface. Couverture haïtienne détaillée non vérifiée avec jeton.                                                 | 100 000 requêtes gratuites par mois pour Directions et 100 000 en géocodage temporaire, avec règles distinctes pour les cartes. Premier palier facturé à 2 $ US/1 000 pour Directions et 0,75 $ US/1 000 pour le géocodage temporaire. Le cache des réponses temporaires est interdit. [Tarifs](https://www.mapbox.com/pricing/) · [Modes](https://docs.mapbox.com/api/navigation/directions/)                                                      |
 | GeoNames                      | Répertoire local de 11 047 localités et repères. Recherche insensible aux accents, géocodage inverse au repère le plus proche dans un rayon de 350 m. Aucune couverture garantie des numéros ou noms de rue.           | CC BY 4.0. Aucune requête au service GeoNames en exploitation. Le fichier est chargé lors de la première recherche locale. [Sources de données](../src/map/data/README.md)                                                                                                                                                                                                                                                                          |
 
-Le choix de lancement est OpenFreeMap pour le fond, Valhalla auto-hébergé pour le routage et GeoNames pour la recherche locale. Geoapify peut compléter la recherche d’adresses et prendre le relais du routage en cas de délai, de quota ou d’indisponibilité. Le profil de secours reste identique au profil demandé. Une réponse d’absence de trajet n’est pas remplacée par une estimation.
+Le choix de lancement est OpenFreeMap pour le fond, Valhalla auto-hébergé pour le routage et GeoNames pour la recherche locale. Geoapify, désactivé par défaut, peut compléter la recherche d’adresses et prendre le relais en cas de délai ou d’indisponibilité après réservation dans le quota partagé. Une limite atteinte bloque les prestataires de secours. Le profil de secours reste identique au profil demandé. Une réponse d’absence de trajet n’est pas remplacée par une estimation. [Hébergement à 0 $ et protections](lot-3-hebergement-zero.md)
 
 ## Résultats géographiques
 
@@ -44,15 +44,16 @@ Le graphe local a notamment proposé 23,386 km en voiture et 24,243 km en moto e
 
 `src/map/MapCanvas.tsx` porte le rendu et le style de tuiles. Il se charge à l’approche de la fenêtre visible. `src/map/gazetteer.ts` traite le répertoire local. `netlify/functions/cartographie.mjs` expose `POST /api/cartographie` et applique la limitation de requêtes. `server/maps.mjs` contrôle les entrées et normalise les erreurs. `server/map-providers.mjs` contient les adaptateurs géocodage et routage et la sélection du secours. Remplacer l’origine des tuiles exige de vérifier son attribution et d’ajuster la liste CSP des connexions autorisées. Le géocodage et le routage se remplacent dans leurs adaptateurs sans changer la carte. Le map matching pourra utiliser un adaptateur dédié lorsque le suivi continu sera ouvert.
 
-| Variable serveur Netlify  | Valeur                                                                                                                                    |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `KOUSPAM_MAP_ORIGIN`      | Origine HTTPS exacte du site autorisé, sans chemin. Repli sur `KOUSPAM_AUTH_ORIGIN`.                                                      |
-| `KOUSPAM_VALHALLA_ORIGIN` | Origine HTTPS exacte du proxy de Valhalla, sans chemin.                                                                                   |
-| `KOUSPAM_VALHALLA_TOKEN`  | Jeton Bearer dédié si le proxy le requiert.                                                                                               |
-| `KOUSPAM_MAP_ROUTER`      | `valhalla` par défaut. `geoapify` place le fournisseur hébergé en priorité.                                                               |
-| `KOUSPAM_GEOAPIFY_KEY`    | Facultatif. Secret de géocodage et de secours, à renseigner après vérification des conditions commerciales et des dépassements possibles. |
-| `KOUSPAM_MOTO_ROUTING`    | `0` par défaut. `1` pour la recette et après validation terrain du profil moto en exploitation.                                           |
-| `KOUSPAM_MAP_LOCAL`       | `0` en production. `1` autorise les origines HTTP strictement en boucle locale pour la recette.                                           |
+| Variable serveur Netlify        | Valeur                                                                                                                                    |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `KOUSPAM_MAP_ORIGIN`            | Origine HTTPS exacte du site autorisé, sans chemin. Repli sur `KOUSPAM_AUTH_ORIGIN`.                                                      |
+| `KOUSPAM_VALHALLA_ORIGIN`       | Origine HTTPS exacte du relais à quota partagé, sans chemin.                                                                              |
+| `KOUSPAM_VALHALLA_TOKEN`        | Secret Bearer dédié au relais. Obligatoire pour activer le routage.                                                                       |
+| `KOUSPAM_MAP_ALLOW_MANAGED_API` | `0` au lancement à 0 $ US. `1` autorise Geoapify si la clé et le relais valide sont présents.                                             |
+| `KOUSPAM_MAP_ROUTER`            | `valhalla` par défaut. `geoapify` place le fournisseur hébergé en priorité.                                                               |
+| `KOUSPAM_GEOAPIFY_KEY`          | Facultatif. Secret de géocodage et de secours, à renseigner après vérification des conditions commerciales et des dépassements possibles. |
+| `KOUSPAM_MOTO_ROUTING`          | `0` par défaut. `1` pour la recette et après validation terrain du profil moto en exploitation.                                           |
+| `KOUSPAM_MAP_LOCAL`             | `0` en production. `1` autorise les origines HTTP strictement en boucle locale pour la recette.                                           |
 
 Pour tester avec Docker sur une machine disposant de suffisamment d’espace, lancer l’image officielle `ghcr.io/valhalla/valhalla-scripted` avec un volume de données et le fichier `haiti-and-domrep-latest.osm.pbf` de Geofabrik. En production, fixer la version utilisée, limiter le service à un réseau privé et placer un proxy HTTPS authentifié devant `/route`. N’utiliser ni l’instance d’essai ni un port HTTP publiquement accessible comme moteur du site. Vérifier `/status`, rejouer la matrice et garder l’ancien graphe jusqu’à la validation du nouveau.
 
@@ -65,14 +66,7 @@ docker run --detach --name kouspam-valhalla \
   ghcr.io/valhalla/valhalla-scripted:latest
 ```
 
-Compiler la branche avec `npm ci` et `npm run build`, puis démarrer Netlify Dev en mode statique sur la même machine que le moteur. L’exemple active la moto pour la recette locale et n’utilise aucune clé commerciale. Ouvrir `/fr/carte/` ou `/ht/carte/` à partir de `http://localhost:8888`.
-
-```sh
-KOUSPAM_MAP_ORIGIN=http://localhost:8888 \
-KOUSPAM_VALHALLA_ORIGIN=http://127.0.0.1:8002 \
-KOUSPAM_MAP_LOCAL=1 KOUSPAM_MOTO_ROUTING=1 \
-  npx netlify-cli dev --framework '#static' --dir dist --port 8888
-```
+Compiler la branche avec `npm ci` et suivre les commandes de démarrage du relais à quota, puis de Netlify Dev. Ouvrir `/fr/carte/` ou `/ht/carte/` à partir de `http://localhost:8888`. [Démarrage local](../infra/valhalla/README.md)
 
 La recette de cette branche a utilisé les exécutables `pyvalhalla==3.9.3` du projet Valhalla. L’extrait PBF occupait environ 85 Mo, les tuiles routières 131 Mio et le service local à deux threads environ 215 Mio de mémoire résidente après démarrage. Ces mesures ne dimensionnent pas une production en période de pointe. [Guide Docker officiel](https://github.com/valhalla/valhalla/tree/master/docker) · [PyValhalla](https://pypi.org/project/pyvalhalla/)
 

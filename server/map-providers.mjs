@@ -5,9 +5,10 @@ import { inHaiti, point, proximity, withinRoadArea } from '../src/map/geo.mjs';
 const { AbortSignal } = globalThis;
 
 export class MapProblem extends Error {
-  constructor(code) {
+  constructor(code, retryAfter) {
     super(code);
     this.code = code;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -23,15 +24,29 @@ export async function boundedJson(stream, maxBytes) {
   return JSON.parse(text + decoder.decode());
 }
 
-async function upstream(fetcher, url, init) {
+async function upstream(
+  fetcher,
+  url,
+  init,
+  { guarded = false, timeout = 6500 } = {},
+) {
   try {
     const response = await fetcher(url, {
       ...init,
       redirect: 'error',
       cache: 'no-store',
-      signal: AbortSignal.timeout(6500),
+      signal: AbortSignal.timeout(timeout),
     });
-    if (response.status === 429) throw new MapProblem('quota');
+    if (guarded && response.headers.get('X-KousPam-Routing-Guard') !== 'v1') {
+      throw new MapProblem('unavailable');
+    }
+    if (response.status === 429) {
+      const header = response.headers.get('Retry-After');
+      const seconds = /^\d{1,5}$/.test(header ?? '')
+        ? Math.min(86400, Math.max(1, Number(header)))
+        : 60;
+      throw new MapProblem('quota', seconds);
+    }
     if (![200, 400, 404, 422].includes(response.status))
       throw new MapProblem('unavailable');
     return {
@@ -113,8 +128,9 @@ function decodeShape(shape) {
   return line;
 }
 
-function geoapify(key, fetcher) {
+function geoapify(key, fetcher, reserve) {
   async function call(path, params) {
+    await reserve();
     const url = new URL(path, 'https://api.geoapify.com');
     url.search = new URLSearchParams({ ...params, apiKey: key });
     return upstream(fetcher, url);
@@ -186,27 +202,29 @@ function geoapify(key, fetcher) {
   };
 }
 
-function valhalla(origin, token, fetcher) {
-  return async (from, to, mode) => {
-    const headers = { 'Content-Type': 'application/json' };
-    if (token) headers.Authorization = `Bearer ${token}`;
-    const { status, data } = await upstream(
+function routingGuard(origin, token, fetcher) {
+  return (path, body, timeout) =>
+    upstream(
       fetcher,
-      new URL('/route', origin),
+      new URL(path, origin),
       {
         method: 'POST',
-        headers,
-        body: JSON.stringify({
-          locations: [from, to].map(([lon, lat]) => ({
-            lat,
-            lon,
-            search_cutoff: 180,
-          })),
-          costing: mode === 'moto' ? 'motorcycle' : 'auto',
-          units: 'kilometers',
-        }),
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(body),
       },
+      { guarded: true, timeout },
     );
+}
+
+function valhalla(guard) {
+  return async (from, to, mode) => {
+    const { status, data } = await guard('/v1/itinerary', {
+      locations: [from, to].map(([lon, lat]) => ({ lat, lon })),
+      costing: mode === 'moto' ? 'motorcycle' : 'auto',
+    });
     if ([170, 171, 442, 443].includes(data.error_code))
       throw new MapProblem('no_route');
     if (status !== 200) throw new MapProblem('unavailable');
@@ -237,16 +255,27 @@ export function origin(value, allowLocal = false) {
 }
 
 export function mapProviders(env, fetcher) {
-  const key = env.KOUSPAM_GEOAPIFY_KEY;
-  const hosted =
-    key && /^[a-zA-Z0-9_-]{16,100}$/.test(key) ? geoapify(key, fetcher) : null;
-  const valhallaOrigin = origin(
+  const guardOrigin = origin(
     env.KOUSPAM_VALHALLA_ORIGIN,
     env.KOUSPAM_MAP_LOCAL === '1',
   );
-  const own = valhallaOrigin
-    ? valhalla(valhallaOrigin, env.KOUSPAM_VALHALLA_TOKEN, fetcher)
-    : null;
+  const token = env.KOUSPAM_VALHALLA_TOKEN;
+  const guard =
+    guardOrigin && /^[a-zA-Z0-9_-]{32,128}$/.test(token ?? '')
+      ? routingGuard(guardOrigin, token, fetcher)
+      : null;
+  const key = env.KOUSPAM_GEOAPIFY_KEY;
+  const hosted =
+    guard &&
+    env.KOUSPAM_MAP_ALLOW_MANAGED_API === '1' &&
+    /^[a-zA-Z0-9_-]{16,100}$/.test(key ?? '')
+      ? geoapify(key, fetcher, async () => {
+          const { status, data } = await guard('/v1/reserve', {}, 1500);
+          if (status !== 200 || data?.ok !== true)
+            throw new MapProblem('unavailable');
+        })
+      : null;
+  const own = guard ? valhalla(guard) : null;
   const useHostedFirst = env.KOUSPAM_MAP_ROUTER === 'geoapify';
   const ordered = useHostedFirst ? [hosted?.route, own] : [own, hosted?.route];
   const [first, backup] = ordered.filter(Boolean);
@@ -267,10 +296,7 @@ export function mapProviders(env, fetcher) {
       try {
         return { ...(await first(from, to, mode)), mode };
       } catch (error) {
-        if (
-          !backup ||
-          !['timeout', 'unavailable', 'quota'].includes(error.code)
-        )
+        if (!backup || !['timeout', 'unavailable'].includes(error.code))
           throw error;
         return { ...(await backup(from, to, mode)), mode };
       }

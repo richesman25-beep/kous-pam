@@ -15,14 +15,14 @@ const statusByError = {
   not_configured: 503,
 };
 
-function reply(status, body) {
+function reply(status, body, retryAfter = 60) {
   const headers = {
     'Cache-Control': 'private, no-store',
     'X-Content-Type-Options': 'nosniff',
     'X-Robots-Tag': 'noindex, nofollow',
     'Referrer-Policy': 'no-referrer',
   };
-  if (status === 429) headers['Retry-After'] = '60';
+  if (status === 429) headers['Retry-After'] = String(retryAfter);
   if (status === 405) headers.Allow = 'POST';
   return Response.json(body, { status, headers });
 }
@@ -83,8 +83,10 @@ export async function handleMaps(request, env, fetcher = fetch) {
     }
   } catch (error) {
     const known = Object.hasOwn(statusByError, error?.code);
-    return reply(known ? statusByError[error.code] : 503, {
-      error: known ? error.code : 'unavailable',
-    });
+    return reply(
+      known ? statusByError[error.code] : 503,
+      { error: known ? error.code : 'unavailable' },
+      error?.retryAfter,
+    );
   }
 }

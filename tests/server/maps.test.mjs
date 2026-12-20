@@ -6,9 +6,27 @@ import { inHaiti, proximity } from '../../src/map/geo.mjs';
 const { Request, Response, DOMException } = globalThis;
 
 const site = 'https://kouspam.example.test';
+const guardOrigin = 'https://valhalla.example.test';
+const guardToken = 'fixture_route_guard_token_for_tests_only';
 const env = {
   KOUSPAM_MAP_ORIGIN: site,
+  KOUSPAM_VALHALLA_ORIGIN: guardOrigin,
+  KOUSPAM_VALHALLA_TOKEN: guardToken,
+  KOUSPAM_MAP_ALLOW_MANAGED_API: '1',
+  KOUSPAM_MAP_ROUTER: 'geoapify',
   KOUSPAM_GEOAPIFY_KEY: 'geoapify_fixture_only',
+};
+const guarded = (data, status = 200, headers = {}) =>
+  Response.json(data, {
+    status,
+    headers: { 'X-KousPam-Routing-Guard': 'v1', ...headers },
+  });
+const withReservation = (provider) => (url, init) => {
+  if (url.origin === guardOrigin && url.pathname === '/v1/reserve') {
+    assert.equal(init.headers.Authorization, `Bearer ${guardToken}`);
+    return guarded({ ok: true });
+  }
+  return provider(url, init);
 };
 const a = [-72.33881, 18.54349];
 const c = [-72.33278, 18.54694];
@@ -56,17 +74,21 @@ test('maps reject cross-origin, out-of-country and oversized input before any pr
 });
 
 test('routing forwards to Geoapify server-side and returns only the actual geometry, distance and duration', async () => {
-  const response = await handleMaps(request(route), env, (url, options) => {
-    assert.equal(url.origin, 'https://api.geoapify.com');
-    assert.equal(url.searchParams.get('mode'), 'drive');
-    assert.equal(
-      url.searchParams.get('waypoints'),
-      '18.54349,-72.33881|18.54694,-72.33278',
-    );
-    assert.equal(url.searchParams.get('apiKey'), env.KOUSPAM_GEOAPIFY_KEY);
-    assert.equal(options.redirect, 'error');
-    return Response.json(fakeRoute);
-  });
+  const response = await handleMaps(
+    request(route),
+    env,
+    withReservation((url, options) => {
+      assert.equal(url.origin, 'https://api.geoapify.com');
+      assert.equal(url.searchParams.get('mode'), 'drive');
+      assert.equal(
+        url.searchParams.get('waypoints'),
+        '18.54349,-72.33881|18.54694,-72.33278',
+      );
+      assert.equal(url.searchParams.get('apiKey'), env.KOUSPAM_GEOAPIFY_KEY);
+      assert.equal(options.redirect, 'error');
+      return Response.json(fakeRoute);
+    }),
+  );
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
     segments: [line],
@@ -98,46 +120,85 @@ test('a missing, displaced or implausible route never becomes a straight line or
       ],
     },
   ]) {
-    const response = await handleMaps(request(route), env, () =>
-      Response.json(output),
+    const response = await handleMaps(
+      request(route),
+      env,
+      withReservation(() => Response.json(output)),
     );
     assert.equal(response.status, 422);
     assert.deepEqual(await response.json(), { error: 'no_route' });
   }
 });
 
-test('Valhalla profiles are explicit and a quota can switch only to an equivalent configured engine', async () => {
+test('Valhalla outages can switch profiles only via the same guard, and a quota cannot be bypassed', async () => {
   const calls = [];
   const settings = {
     ...env,
-    KOUSPAM_VALHALLA_ORIGIN: 'https://valhalla.example.test',
-    KOUSPAM_VALHALLA_TOKEN: 'fixture',
+    KOUSPAM_MAP_ROUTER: 'valhalla',
     KOUSPAM_MOTO_ROUTING: '1',
   };
   const response = await handleMaps(
     request({ ...route, mode: 'moto' }),
     settings,
     (url, init) => {
-      calls.push(url.hostname);
-      if (url.pathname === '/route') {
+      calls.push(url.pathname);
+      if (url.pathname === '/v1/itinerary') {
         assert.equal(init.method, 'POST');
-        assert.equal(init.headers.Authorization, 'Bearer fixture');
+        assert.equal(init.headers.Authorization, `Bearer ${guardToken}`);
         assert.equal(JSON.parse(init.body).costing, 'motorcycle');
-        return Response.json({}, { status: 429 });
+        return guarded({}, 503);
       }
+      if (url.pathname === '/v1/reserve') return guarded({ ok: true });
       assert.equal(url.searchParams.get('mode'), 'motorcycle');
       return Response.json(fakeRoute);
     },
   );
   assert.equal(response.status, 200);
   assert.equal((await response.json()).mode, 'moto');
-  assert.deepEqual(calls, ['valhalla.example.test', 'api.geoapify.com']);
+  assert.deepEqual(calls, ['/v1/itinerary', '/v1/reserve', '/v1/routing']);
+
+  const limited = await handleMaps(request(route), settings, (url) => {
+    assert.equal(url.pathname, '/v1/itinerary');
+    return guarded({ error: 'quota' }, 429, { 'Retry-After': '14321' });
+  });
+  assert.equal(limited.status, 429);
+  assert.equal(limited.headers.get('Retry-After'), '14321');
 
   const noRoute = await handleMaps(request(route), settings, (url) => {
     assert.equal(url.hostname, 'valhalla.example.test');
-    return Response.json({ error_code: 442 }, { status: 400 });
+    return guarded({ error_code: 442 }, 400);
   });
   assert.equal(noRoute.status, 422);
+});
+
+test('disabled managed APIs and missing or invalid quota guards fail closed', async () => {
+  const noGuard = await handleMaps(
+    request(route),
+    { ...env, KOUSPAM_VALHALLA_TOKEN: '' },
+    upstreamNotAllowed,
+  );
+  assert.equal(noGuard.status, 503);
+  assert.deepEqual(await noGuard.json(), { error: 'not_configured' });
+  const noManaged = await handleMaps(
+    request({ action: 'search', query: 'Hinche' }),
+    { ...env, KOUSPAM_MAP_ALLOW_MANAGED_API: '0' },
+    upstreamNotAllowed,
+  );
+  assert.equal(noManaged.status, 503);
+  const invalidGuard = await handleMaps(request(route), env, (url) => {
+    assert.equal(url.pathname, '/v1/reserve');
+    return guarded({}, 503);
+  });
+  assert.equal(invalidGuard.status, 503);
+  const rawEngine = await handleMaps(
+    request(route),
+    { ...env, KOUSPAM_MAP_ALLOW_MANAGED_API: '0' },
+    (url) => {
+      assert.equal(url.pathname, '/v1/itinerary');
+      return Response.json({ trip: {} });
+    },
+  );
+  assert.equal(rawEngine.status, 503);
 });
 
 test('the gateway propagates quota, timeout, outage and missing configuration without leaking provider details', async () => {
@@ -156,7 +217,11 @@ test('the gateway propagates quota, timeout, outage and missing configuration wi
       'unavailable',
     ],
   ]) {
-    const output = await handleMaps(request(route), env, response);
+    const output = await handleMaps(
+      request(route),
+      env,
+      withReservation(response),
+    );
     assert.equal(output.status, status);
     assert.deepEqual(await output.json(), { error });
   }
@@ -187,13 +252,13 @@ test('search and reverse geocoding ignore foreign features and distant reverse r
   const search = await handleMaps(
     request({ action: 'search', query: 'Port-au-Prince' }),
     env,
-    provider,
+    withReservation(provider),
   );
   assert.equal((await search.json()).places.length, 2);
   const reverse = await handleMaps(
     request({ action: 'reverse', coords: a }),
     env,
-    provider,
+    withReservation(provider),
   );
   assert.deepEqual((await reverse.json()).places, [
     { coords: a, label: 'Port-au-Prince', source: 'geoapify' },

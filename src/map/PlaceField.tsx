@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { mapApi, MapError, type Endpoint, type Place } from './api';
 import type { ErrorCode, MapCopy } from './copy';
 import { inHaiti } from './geo.mjs';
+import { roadReferences } from './road-references';
 
 type Props = {
   copy: MapCopy;
@@ -54,6 +55,7 @@ export function PlaceField({
       return;
     }
     void run(async (signal) => {
+      const references = roadReferences(query, document.documentElement.lang);
       let upstreamError: ErrorCode | null = null;
       if (geocoding) {
         try {
@@ -62,7 +64,8 @@ export function PlaceField({
             signal,
           );
           if (places.length) {
-            if (!signal.aborted) setResults(places);
+            if (!signal.aborted)
+              setResults([...references, ...places].slice(0, 6));
             return;
           }
         } catch (problem) {
@@ -75,7 +78,7 @@ export function PlaceField({
       if (signal.aborted) return;
       const matches = localSearch(query);
       if (upstreamError) setError(upstreamError);
-      setResults(matches);
+      setResults([...references, ...matches].slice(0, 6));
     });
   }
 
@@ -161,6 +164,9 @@ export function PlaceField({
           <small>
             {place.coords[1].toFixed(5)}, {place.coords[0].toFixed(5)}
           </small>
+          {place.source === 'osm_reference' && (
+            <small>{t.referenceNotice}</small>
+          )}
         </p>
       )}
       {(!place || editing) && (
@@ -208,6 +214,11 @@ export function PlaceField({
                     }}
                   >
                     {match.label}
+                    {match.source === 'osm_reference' && (
+                      <small className="place-reference">
+                        {t.roadReference}
+                      </small>
+                    )}
                   </button>
                 </li>
               ))}
@@ -239,7 +250,7 @@ export function PlaceField({
         >
           {t.place}
         </button>
-        {place && (
+        {place && place.source !== 'osm_reference' && (
           <button
             type="button"
             className="map-link"
