@@ -1,6 +1,8 @@
 # Lot 3 · Hébergement du routage à 0 $ US
 
-## Décision
+> Étude antérieure au choix de Geoapify. Le propriétaire a signalé qu’Oracle Cloud n’était pas accessible depuis Haïti. Pour le moteur principal et le quota actuel, voir la [livraison Geoapify](lot-3-geoapify.md).
+
+## Hypothèse étudiée
 
 **Oracle Cloud Always Free est le premier choix pour un pilote.** C’est la seule offre de VM étudiée qui combine des ressources suffisantes, un disque persistant et une allocation gratuite durable sans passer à un compte facturable. La disponibilité d’une instance dans la région d’accueil, l’acceptation des coordonnées de facturation haïtiennes et la vérification de la carte restent à constater sur le compte du propriétaire. Une VM Always Free peut être récupérée si elle est inactive. Cette offre permet un pilote à 0 $ US, avec interruption possible et sans SLA.
 

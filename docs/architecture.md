@@ -63,6 +63,6 @@ React, TypeScript et Vite constituent l’interface. Netlify héberge le site et
 
 ## Cartographie du lot 3
 
-Les pages de carte sont des entrées Vite distinctes, en français et en créole. Le fond vectoriel est rendu par MapLibre à partir d’OpenFreeMap. La passerelle Netlify `/api/cartographie` valide des points situés en Haïti et normalise les réponses des moteurs. Valhalla auto-hébergé fournit les profils voiture et moto. GeoNames fournit la recherche locale et Geoapify reste une option conditionnelle pour le géocodage d’adresses et le secours de routage.
+Les pages de carte sont des entrées Vite distinctes, en français et en créole. Le fond vectoriel est rendu par MapLibre à partir d’OpenFreeMap. La passerelle Netlify `/api/cartographie` valide les points situés en Haïti et normalise les réponses. GeoNames fournit la recherche locale. Geoapify fournit le routage voiture et moto ainsi que le géocodage d’adresses quand son activation est autorisée. Chaque requête Geoapify exige une réservation globale dans PostgreSQL via Supabase. L’adaptateur Valhalla reste disponible pour une future instance. [Recette et configuration Geoapify](lot-3-geoapify.md)
 
 Le GPS ne s’active qu’après action de l’utilisateur. Les positions ne vont ni dans Supabase, ni dans les URL, ni dans les systèmes publicitaires. Les trajets sans géométrie routière fiable sont refusés. L’ouverture commerciale dépend de la recette terrain du moteur et des conditions validées pour chaque prestataire. [Comparatif, fonctionnement, sécurité et résultats](lot-3-cartographie.md)

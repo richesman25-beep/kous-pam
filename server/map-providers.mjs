@@ -129,14 +129,14 @@ function decodeShape(shape) {
 }
 
 function geoapify(key, fetcher, reserve) {
-  async function call(path, params) {
-    await reserve();
+  async function call(operation, path, params) {
+    await reserve(operation);
     const url = new URL(path, 'https://api.geoapify.com');
     url.search = new URLSearchParams({ ...params, apiKey: key });
     return upstream(fetcher, url);
   }
-  async function places(path, params) {
-    const { status, data } = await call(path, {
+  async function places(operation, path, params) {
+    const { status, data } = await call(operation, path, {
       ...params,
       format: 'geojson',
       lang: 'fr',
@@ -159,20 +159,27 @@ function geoapify(key, fetcher, reserve) {
   }
   return {
     search: (query) =>
-      places('/v1/geocode/search', { text: query, limit: '6' }),
+      places('geocode_search', '/v1/geocode/search', {
+        text: query,
+        limit: '6',
+      }),
     reverse: (coords) =>
-      places('/v1/geocode/reverse', {
+      places('geocode_reverse', '/v1/geocode/reverse', {
         lon: coords[0],
         lat: coords[1],
         limit: '3',
       }),
     async route(from, to, mode) {
-      const { status, data } = await call('/v1/routing', {
+      const profile = mode === 'moto' ? 'motorcycle' : 'drive';
+      const { status, data } = await call('route_pair', '/v1/routing', {
         waypoints: [from, to].map(([lon, lat]) => `${lat},${lon}`).join('|'),
-        mode: mode === 'moto' ? 'motorcycle' : 'drive',
+        mode: profile,
       });
       if (
         status === 404 ||
+        (status === 400 &&
+          typeof data?.message === 'string' &&
+          data.message.startsWith('No suitable edges near location.')) ||
         (status === 200 &&
           Array.isArray(data.features) &&
           data.features.length === 0)
@@ -181,6 +188,8 @@ function geoapify(key, fetcher, reserve) {
       }
       if (status !== 200) throw new MapProblem('unavailable');
       const feature = data.features?.[0];
+      const modeReported = data.properties?.mode ?? feature?.properties?.mode;
+      if (modeReported !== profile) throw new MapProblem('no_route');
       const geometry = feature?.geometry;
       const lines =
         geometry?.type === 'MultiLineString'
@@ -199,6 +208,48 @@ function geoapify(key, fetcher, reserve) {
         provider: 'geoapify',
       };
     },
+  };
+}
+
+function geoapifyQuota(env, fetcher) {
+  const quotaOrigin = origin(
+    env.KOUSPAM_GEOAPIFY_QUOTA_URL,
+    env.KOUSPAM_MAP_LOCAL === '1',
+  );
+  const publicKey = env.KOUSPAM_GEOAPIFY_QUOTA_PUBLIC_KEY;
+  const token = env.KOUSPAM_GEOAPIFY_QUOTA_TOKEN;
+  if (
+    !quotaOrigin ||
+    !/^sb_publishable_[a-zA-Z0-9_-]{16,100}$/.test(publicKey ?? '') ||
+    !/^[a-f0-9]{64}$/.test(token ?? '')
+  ) {
+    return null;
+  }
+  const url = new URL('/rest/v1/rpc/kouspam_reserve_geoapify', quotaOrigin);
+  return async (operation) => {
+    const { status, data } = await upstream(
+      fetcher,
+      url,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: publicKey },
+        body: JSON.stringify({ p_token: token, p_operation: operation }),
+      },
+      { timeout: 1800 },
+    );
+    if (status !== 200 || !Array.isArray(data) || data.length !== 1)
+      throw new MapProblem('unavailable');
+    const reservation = data[0];
+    if (reservation?.allowed === true && reservation.retry_after === 0) return;
+    if (
+      reservation?.allowed === false &&
+      Number.isInteger(reservation.retry_after) &&
+      reservation.retry_after >= 1 &&
+      reservation.retry_after <= 86400
+    ) {
+      throw new MapProblem('quota', reservation.retry_after);
+    }
+    throw new MapProblem('unavailable');
   };
 }
 
@@ -265,18 +316,15 @@ export function mapProviders(env, fetcher) {
       ? routingGuard(guardOrigin, token, fetcher)
       : null;
   const key = env.KOUSPAM_GEOAPIFY_KEY;
+  const reserve = geoapifyQuota(env, fetcher);
   const hosted =
-    guard &&
+    reserve &&
     env.KOUSPAM_MAP_ALLOW_MANAGED_API === '1' &&
     /^[a-zA-Z0-9_-]{16,100}$/.test(key ?? '')
-      ? geoapify(key, fetcher, async () => {
-          const { status, data } = await guard('/v1/reserve', {}, 1500);
-          if (status !== 200 || data?.ok !== true)
-            throw new MapProblem('unavailable');
-        })
+      ? geoapify(key, fetcher, reserve)
       : null;
   const own = guard ? valhalla(guard) : null;
-  const useHostedFirst = env.KOUSPAM_MAP_ROUTER === 'geoapify';
+  const useHostedFirst = env.KOUSPAM_MAP_ROUTER !== 'valhalla';
   const ordered = useHostedFirst ? [hosted?.route, own] : [own, hosted?.route];
   const [first, backup] = ordered.filter(Boolean);
   const moto = Boolean(first && env.KOUSPAM_MOTO_ROUTING === '1');

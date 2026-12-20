@@ -8,26 +8,41 @@ const { Request, Response, DOMException } = globalThis;
 const site = 'https://kouspam.example.test';
 const guardOrigin = 'https://valhalla.example.test';
 const guardToken = 'fixture_route_guard_token_for_tests_only';
+const quotaOrigin = 'https://quota.example.test';
+const quotaPath = '/rest/v1/rpc/kouspam_reserve_geoapify';
+const quotaToken = 'a'.repeat(64);
+const quotaKey = 'sb_publishable_fixture_public_key';
 const env = {
   KOUSPAM_MAP_ORIGIN: site,
+  KOUSPAM_MAP_ALLOW_MANAGED_API: '1',
+  KOUSPAM_GEOAPIFY_KEY: 'geoapify_fixture_only',
+  KOUSPAM_GEOAPIFY_QUOTA_URL: quotaOrigin,
+  KOUSPAM_GEOAPIFY_QUOTA_PUBLIC_KEY: quotaKey,
+  KOUSPAM_GEOAPIFY_QUOTA_TOKEN: quotaToken,
+};
+const valhallaEnv = {
   KOUSPAM_VALHALLA_ORIGIN: guardOrigin,
   KOUSPAM_VALHALLA_TOKEN: guardToken,
-  KOUSPAM_MAP_ALLOW_MANAGED_API: '1',
-  KOUSPAM_MAP_ROUTER: 'geoapify',
-  KOUSPAM_GEOAPIFY_KEY: 'geoapify_fixture_only',
 };
 const guarded = (data, status = 200, headers = {}) =>
   Response.json(data, {
     status,
     headers: { 'X-KousPam-Routing-Guard': 'v1', ...headers },
   });
-const withReservation = (provider) => (url, init) => {
-  if (url.origin === guardOrigin && url.pathname === '/v1/reserve') {
-    assert.equal(init.headers.Authorization, `Bearer ${guardToken}`);
-    return guarded({ ok: true });
-  }
-  return provider(url, init);
-};
+const withReservation =
+  (provider, operation = 'route_pair') =>
+  (url, init) => {
+    if (url.origin === quotaOrigin && url.pathname === quotaPath) {
+      assert.equal(init.headers.apikey, quotaKey);
+      assert.equal(init.method, 'POST');
+      assert.deepEqual(JSON.parse(init.body), {
+        p_token: quotaToken,
+        p_operation: operation,
+      });
+      return Response.json([{ allowed: true, retry_after: 0 }]);
+    }
+    return provider(url, init);
+  };
 const a = [-72.33881, 18.54349];
 const c = [-72.33278, 18.54694];
 const line = [a, [-72.33705, 18.54695], c];
@@ -36,7 +51,7 @@ const fakeRoute = {
   features: [
     {
       geometry: { type: 'MultiLineString', coordinates: [line] },
-      properties: { distance: meters, time: 95 },
+      properties: { distance: meters, time: 95, mode: 'drive' },
     },
   ],
 };
@@ -102,6 +117,7 @@ test('routing forwards to Geoapify server-side and returns only the actual geome
 test('a missing, displaced or implausible route never becomes a straight line or a distance estimate', async () => {
   for (const output of [
     { features: [] },
+    { ...fakeRoute, properties: { mode: 'motorcycle' } },
     { features: [{ properties: { distance: meters, time: 50 } }] },
     {
       features: [
@@ -130,10 +146,11 @@ test('a missing, displaced or implausible route never becomes a straight line or
   }
 });
 
-test('Valhalla outages can switch profiles only via the same guard, and a quota cannot be bypassed', async () => {
+test('optional Valhalla can fall back to Geoapify with its own quota and matching profile', async () => {
   const calls = [];
   const settings = {
     ...env,
+    ...valhallaEnv,
     KOUSPAM_MAP_ROUTER: 'valhalla',
     KOUSPAM_MOTO_ROUTING: '1',
   };
@@ -148,14 +165,18 @@ test('Valhalla outages can switch profiles only via the same guard, and a quota 
         assert.equal(JSON.parse(init.body).costing, 'motorcycle');
         return guarded({}, 503);
       }
-      if (url.pathname === '/v1/reserve') return guarded({ ok: true });
-      assert.equal(url.searchParams.get('mode'), 'motorcycle');
-      return Response.json(fakeRoute);
+      return withReservation((target) => {
+        assert.equal(target.searchParams.get('mode'), 'motorcycle');
+        return Response.json({
+          ...fakeRoute,
+          properties: { mode: 'motorcycle' },
+        });
+      })(url, init);
     },
   );
   assert.equal(response.status, 200);
   assert.equal((await response.json()).mode, 'moto');
-  assert.deepEqual(calls, ['/v1/itinerary', '/v1/reserve', '/v1/routing']);
+  assert.deepEqual(calls, ['/v1/itinerary', quotaPath, '/v1/routing']);
 
   const limited = await handleMaps(request(route), settings, (url) => {
     assert.equal(url.pathname, '/v1/itinerary');
@@ -171,10 +192,29 @@ test('Valhalla outages can switch profiles only via the same guard, and a quota 
   assert.equal(noRoute.status, 422);
 });
 
+test('Geoapify snapping failures produce no route while unexpected upstream errors stay generic', async () => {
+  for (const [message, status, code] of [
+    [
+      'No suitable edges near location. Please check waypoint coordinate order (lat/lon).',
+      422,
+      'no_route',
+    ],
+    ['Unrecognized parameter', 503, 'unavailable'],
+  ]) {
+    const result = await handleMaps(
+      request(route),
+      env,
+      withReservation(() => Response.json({ message }, { status: 400 })),
+    );
+    assert.equal(result.status, status);
+    assert.deepEqual(await result.json(), { error: code });
+  }
+});
+
 test('disabled managed APIs and missing or invalid quota guards fail closed', async () => {
   const noGuard = await handleMaps(
     request(route),
-    { ...env, KOUSPAM_VALHALLA_TOKEN: '' },
+    { ...env, KOUSPAM_GEOAPIFY_QUOTA_TOKEN: '' },
     upstreamNotAllowed,
   );
   assert.equal(noGuard.status, 503);
@@ -185,14 +225,30 @@ test('disabled managed APIs and missing or invalid quota guards fail closed', as
     upstreamNotAllowed,
   );
   assert.equal(noManaged.status, 503);
-  const invalidGuard = await handleMaps(request(route), env, (url) => {
-    assert.equal(url.pathname, '/v1/reserve');
-    return guarded({}, 503);
-  });
-  assert.equal(invalidGuard.status, 503);
+  for (const body of [
+    [],
+    [{ allowed: true }],
+    [{ allowed: 'true', retry_after: 0 }],
+  ]) {
+    const invalidGuard = await handleMaps(request(route), env, (url) => {
+      assert.equal(url.pathname, quotaPath);
+      return Response.json(body);
+    });
+    assert.equal(invalidGuard.status, 503);
+  }
+  const limited = await handleMaps(
+    request(route),
+    { ...env, ...valhallaEnv },
+    (url) => {
+      assert.equal(url.pathname, quotaPath);
+      return Response.json([{ allowed: false, retry_after: 731 }]);
+    },
+  );
+  assert.equal(limited.status, 429);
+  assert.equal(limited.headers.get('Retry-After'), '731');
   const rawEngine = await handleMaps(
     request(route),
-    { ...env, KOUSPAM_MAP_ALLOW_MANAGED_API: '0' },
+    { ...env, ...valhallaEnv, KOUSPAM_MAP_ALLOW_MANAGED_API: '0' },
     (url) => {
       assert.equal(url.pathname, '/v1/itinerary');
       return Response.json({ trip: {} });
@@ -252,13 +308,13 @@ test('search and reverse geocoding ignore foreign features and distant reverse r
   const search = await handleMaps(
     request({ action: 'search', query: 'Port-au-Prince' }),
     env,
-    withReservation(provider),
+    withReservation(provider, 'geocode_search'),
   );
   assert.equal((await search.json()).places.length, 2);
   const reverse = await handleMaps(
     request({ action: 'reverse', coords: a }),
     env,
-    withReservation(provider),
+    withReservation(provider, 'geocode_reverse'),
   );
   assert.deepEqual((await reverse.json()).places, [
     { coords: a, label: 'Port-au-Prince', source: 'geoapify' },
