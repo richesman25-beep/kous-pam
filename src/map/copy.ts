@@ -1,6 +1,7 @@
 export const mapCopy = {
   fr: {
     title: 'Carte et itinéraires',
+    prepareTrip: 'Préparer un trajet',
     privacy:
       'Les points servent au calcul du trajet. KousPam ne les enregistre pas.',
     from: 'Départ',
@@ -83,6 +84,7 @@ export const mapCopy = {
   },
   ht: {
     title: 'Kat ak trajè',
+    prepareTrip: 'Prepare yon trajè',
     privacy: 'Pwen yo sèvi pou kalkile trajè a. KousPam pa anrejistre yo.',
     from: 'Depa',
     to: 'Destinasyon',

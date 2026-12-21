@@ -96,6 +96,20 @@ test('the Geoapify quota is persistent, weighted, global and accessible only thr
       (await db.query(`select sum(credits)::int as total from ${table}`)).rows,
       [{ total: 64 }],
     );
+
+    await db.exec(`delete from ${table};
+      insert into ${table}(reserved_at, operation)
+      select now() - interval '23 hours', 'route_pair' from generate_series(1, 1199);
+      set role anon`);
+    assert.equal((await reserve()).rows[0].allowed, true);
+    const daily = (await reserve('geocode_search')).rows[0];
+    assert.equal(daily.allowed, false);
+    assert.ok(daily.retry_after >= 3590 && daily.retry_after <= 3600);
+    await db.exec('reset role');
+    assert.deepEqual(
+      (await db.query(`select sum(credits)::int as total from ${table}`)).rows,
+      [{ total: 2400 }],
+    );
   } finally {
     await db.close();
     await rm(directory, { recursive: true, force: true });

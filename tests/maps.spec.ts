@@ -386,3 +386,26 @@ test('French and Creole map layouts fit the eight target widths', async ({
     }
   }
 });
+
+test('Galaxy A16-sized portrait layouts give the map priority and link directly to the form', async ({
+  page,
+}) => {
+  await page.route('**/api/cartographie', (route) =>
+    route.fulfill({ json: { routing: false, geocoding: false, moto: false } }),
+  );
+  for (const [language, label] of [
+    ['fr', 'Préparer un trajet'],
+    ['ht', 'Prepare yon trajè'],
+  ]) {
+    await page.setViewportSize({ width: 384, height: 832 });
+    await page.goto(`/${language}/carte/`);
+    const map = page.locator('.map-canvas').first();
+    await expect(map).toBeVisible();
+    const box = await map.boundingBox();
+    expect(box?.y).toBeLessThan(240);
+    expect(box?.height).toBeGreaterThanOrEqual(390);
+    await page.getByRole('link', { name: label }).click();
+    await expect(page.getByRole('region', { name: label })).toBeInViewport();
+    await expect(page).toHaveURL(/#preparer-trajet$/);
+  }
+});

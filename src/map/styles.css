@@ -37,6 +37,10 @@
 .trip-controls {
   grid-area: controls;
   padding: clamp(0.7rem, 2.5vw, 1.5rem);
+  scroll-margin-top: 0.8rem;
+}
+.trip-form-link {
+  margin-inline: 0.8rem;
 }
 .trip-map {
   grid-area: map;
@@ -355,7 +359,7 @@
 }
 .map-canvas {
   position: relative;
-  block-size: clamp(245px, 44svh, 380px);
+  block-size: clamp(265px, 48svh, 420px);
   background: #edf2ef;
   border-block: 1px solid #dce4de;
 }
@@ -456,6 +460,9 @@
 }
 
 @media (min-width: 850px) {
+  .trip-form-link {
+    display: none;
+  }
   .trip-page {
     padding-block: clamp(1.7rem, 3.6vw, 3.3rem) 4rem;
   }

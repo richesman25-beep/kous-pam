@@ -211,7 +211,7 @@ function geoapify(key, fetcher, reserve) {
   };
 }
 
-function geoapifyQuota(env, fetcher) {
+export function geoapifyQuota(env, fetcher) {
   const quotaOrigin = origin(
     env.KOUSPAM_GEOAPIFY_QUOTA_URL,
     env.KOUSPAM_MAP_LOCAL === '1',

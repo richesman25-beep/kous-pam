@@ -374,6 +374,9 @@ function MapPage({ language }: { language: Language }) {
                 )}
               </div>
             </div>
+            <a className="map-link trip-form-link" href="#preparer-trajet">
+              {t.prepareTrip}
+            </a>
             <p className="map-note">{t.note}</p>
             <p className="map-attribution">
               {t.provider} · <a href="https://openfreemap.org/">OpenFreeMap</a>{' '}
@@ -390,7 +393,12 @@ function MapPage({ language }: { language: Language }) {
               )}
             </p>
           </section>
-          <div className="trip-controls">
+          <section
+            className="trip-controls"
+            aria-label={t.prepareTrip}
+            id="preparer-trajet"
+            tabIndex={-1}
+          >
             <fieldset className="trip-modes">
               <legend>{t.mode}</legend>
               {(['car', 'moto'] as const).map((mode) => (
@@ -469,7 +477,7 @@ function MapPage({ language }: { language: Language }) {
                 </p>
               </section>
             )}
-          </div>
+          </section>
         </div>
       </main>
     </>
