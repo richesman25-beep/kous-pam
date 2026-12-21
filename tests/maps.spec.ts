@@ -401,9 +401,12 @@ test('Galaxy A16-sized portrait layouts give the map priority and link directly 
     await page.goto(`/${language}/carte/`);
     const map = page.locator('.map-canvas').first();
     await expect(map).toBeVisible();
-    const box = await map.boundingBox();
-    expect(box?.y).toBeLessThan(240);
-    expect(box?.height).toBeGreaterThanOrEqual(390);
+    await expect
+      .poll(async () => (await map.boundingBox())?.y ?? 999)
+      .toBeLessThan(240);
+    await expect
+      .poll(async () => (await map.boundingBox())?.height ?? 0)
+      .toBeGreaterThanOrEqual(390);
     await page.getByRole('link', { name: label }).click();
     await expect(page.getByRole('region', { name: label })).toBeInViewport();
     await expect(page).toHaveURL(/#preparer-trajet$/);
