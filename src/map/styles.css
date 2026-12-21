@@ -450,6 +450,9 @@
 }
 
 @media (max-width: 849px) {
+  iframe[title='Netlify Drawer'][src^='https://app.netlify.com/cdp/'] {
+    display: none;
+  }
   .place-actions {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
