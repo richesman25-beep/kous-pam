@@ -46,9 +46,14 @@ test('denied GPS leaves a searchable, bilingual map tool without advertising', a
   const networks: string[] = [];
   page.on('request', (request) => networks.push(request.url()));
   await page.addInitScript(() => {
-    Object.defineProperty(navigator.geolocation, 'getCurrentPosition', {
-      value: (_success: unknown, reject: (failure: { code: number }) => void) =>
-        reject({ code: 1 }),
+    Object.defineProperty(navigator.geolocation, 'watchPosition', {
+      value: (
+        _success: unknown,
+        reject: (failure: { code: number }) => void,
+      ) => {
+        window.setTimeout(() => reject({ code: 1 }), 0);
+        return 1;
+      },
     });
   });
   await page.route('**/api/cartographie', (route) =>
@@ -159,6 +164,137 @@ test('approved GPS sets a departure, routing follows destination changes and sho
     { from: a, to: b, mode: 'moto' },
     { from: a, to: c, mode: 'moto' },
   ]);
+});
+
+test('live GPS is opt-in, marks the real position and leaves the chosen departure fixed', async ({
+  page,
+  context,
+}) => {
+  const actions: string[] = [];
+  const cayes = { longitude: -73.74948, latitude: 18.19199, accuracy: 24 };
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation(cayes);
+  await page.addInitScript(() => {
+    const gps = navigator.geolocation;
+    const start = gps.watchPosition.bind(gps);
+    const stop = gps.clearWatch.bind(gps);
+    gps.watchPosition = (success, error, options) => {
+      document.documentElement.dataset.gpsOptions = JSON.stringify(options);
+      return start(success, error, options);
+    };
+    gps.clearWatch = (id) => {
+      document.documentElement.dataset.gpsStopped = String(id);
+      stop(id);
+    };
+  });
+  await page.route('https://tiles.openfreemap.org/styles/liberty', (route) =>
+    route.fulfill({
+      json: {
+        version: 8,
+        sources: {},
+        layers: [
+          {
+            id: 'test-background',
+            type: 'background',
+            paint: { 'background-color': '#eee' },
+          },
+        ],
+      },
+    }),
+  );
+  await page.route('**/api/cartographie', (route) => {
+    const body = route.request().postDataJSON();
+    actions.push(body.action);
+    if (body.action === 'route') {
+      expect(body.from).toEqual([cayes.longitude, cayes.latitude]);
+      return route.fulfill({
+        json: {
+          segments: [[body.from, body.to]],
+          meters: 1194,
+          seconds: 115,
+          provider: 'geoapify',
+          mode: 'car',
+        },
+      });
+    }
+    return route.fulfill({
+      json: { routing: true, geocoding: true, moto: true },
+    });
+  });
+  await page.goto('/fr/carte/');
+  const state = page.locator('html');
+  const dot = page.getByRole('img', { name: 'Position GPS actuelle' });
+  const pin = page.getByRole('img', { name: 'Point de départ' });
+  const center = page.getByRole('button', { name: 'Recentrer sur moi' });
+  await expect(page.getByRole('button', { name: 'Zoom avant' })).toBeVisible();
+  await expect(state).not.toHaveAttribute('data-gps-options');
+  await expect(dot).toHaveCount(0);
+  await center.click();
+  await expect(state).toHaveAttribute(
+    'data-gps-options',
+    /"enableHighAccuracy":true/,
+  );
+  await expect(state).toHaveAttribute('data-gps-options', /"maximumAge":0/);
+  await expect(dot).toBeVisible();
+  await expect(pin).toHaveCount(0);
+  await expect(page.getByText('Précision GPS ±24 m')).toBeVisible();
+
+  const map = page.locator('.map-view');
+  const offset = async () => {
+    const box = await map.boundingBox();
+    const position = await dot.boundingBox();
+    if (!box || !position) throw new Error('Map or GPS position missing');
+    return Math.hypot(
+      position.x + position.width / 2 - box.x - box.width / 2,
+      position.y + position.height / 2 - box.y - box.height / 2,
+    );
+  };
+  await expect.poll(offset).toBeLessThan(2);
+  await page.getByRole('button', { name: 'Ma position comme départ' }).click();
+  await expect(pin).toBeVisible();
+  const departure = page.locator('.place-value').first();
+  await expect(departure).toContainText('18.19199, -73.74948');
+
+  await context.setGeolocation({
+    ...cayes,
+    longitude: -73.74918,
+    accuracy: 19,
+  });
+  await expect(page.getByText('Précision GPS ±19 m')).toBeVisible();
+  await expect.poll(offset).toBeGreaterThan(10);
+  await expect(departure).toContainText('18.19199, -73.74948');
+  await center.click();
+  await expect.poll(offset).toBeLessThan(2);
+  expect(actions).toEqual(['capabilities']);
+
+  const destination = page.locator('.place-field').last();
+  await destination.getByText('Entrer les coordonnées').click();
+  await destination.getByLabel('Latitude').fill('18.1861');
+  await destination.getByLabel('Longitude').fill('-73.75293');
+  await destination.getByRole('button', { name: 'Confirmer ce point' }).click();
+  await page.getByRole('button', { name: 'Calculer l’itinéraire' }).click();
+  await expect(page.locator('.trip-result')).toContainText('Geoapify');
+  await center.click();
+  await expect.poll(offset).toBeLessThan(2);
+  await expect(page.locator('.trip-result')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Arrêter le GPS' }).click();
+  await expect(state).toHaveAttribute('data-gps-stopped', /\d+/);
+  await expect(dot).toHaveCount(0);
+  await expect(pin).toBeVisible();
+  await state.evaluate((element) => delete element.dataset.gpsStopped);
+  await center.click();
+  await expect(dot).toBeVisible();
+  await page.evaluate(() =>
+    window.dispatchEvent(
+      new PageTransitionEvent('pagehide', { persisted: true }),
+    ),
+  );
+  await expect(state).toHaveAttribute('data-gps-stopped', /\d+/);
+  await expect(dot).toHaveCount(0);
+  expect(
+    await page.evaluate(() => [localStorage.length, sessionStorage.length]),
+  ).toEqual([0, 0]);
 });
 
 test('an inaccurate GPS fix stays unconfirmed and an unknown place is visible', async ({

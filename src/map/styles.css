@@ -15,16 +15,16 @@
   min-height: 44px;
 }
 .trip-page {
-  padding-block: clamp(1.7rem, 3.6vw, 3.3rem) 4rem;
+  padding-block: 1.1rem 2rem;
 }
 .trip-page h1 {
-  max-width: 18ch;
-  margin: 0 0 clamp(1.3rem, 3vw, 2.3rem);
-  font-size: clamp(2.2rem, 6vw, 4.4rem);
+  margin: 0 0 0.85rem;
+  font-size: clamp(1.65rem, 5.4vw, 2.6rem);
 }
 .trip-layout {
   display: grid;
-  gap: 1.25rem;
+  grid-template-areas: 'map' 'controls';
+  gap: 0.75rem;
   align-items: start;
 }
 .trip-controls,
@@ -35,9 +35,11 @@
   border-radius: 12px;
 }
 .trip-controls {
-  padding: clamp(0.85rem, 3vw, 1.5rem);
+  grid-area: controls;
+  padding: clamp(0.7rem, 2.5vw, 1.5rem);
 }
 .trip-map {
+  grid-area: map;
   scroll-margin-top: 1rem;
   overflow: hidden;
 }
@@ -83,20 +85,17 @@
 .trip-mode input {
   accent-color: #008c45;
 }
-.trip-gps {
-  margin-top: 0.4rem;
-}
 .place-field {
   border-top: 1px solid #dce4de;
-  margin-top: 0.7rem;
-  padding-top: 0.9rem;
+  margin-top: 0.45rem;
+  padding-top: 0.6rem;
 }
 .place-field h2 {
   display: flex;
   align-items: center;
   gap: 0.55rem;
   font-size: 1.05rem;
-  margin: 0 0 0.65rem;
+  margin: 0 0 0.45rem;
 }
 .place-letter {
   display: inline-grid;
@@ -196,7 +195,13 @@
 }
 .place-manual summary {
   display: list-item;
-  padding-top: 0.7rem;
+  align-content: center;
+}
+.place-manual {
+  border: 0;
+}
+.place-manual[open] {
+  flex-basis: 100%;
 }
 .place-coordinate-form {
   display: grid;
@@ -309,15 +314,60 @@
 .trip-map-bar button {
   flex: 0 0 auto;
 }
+.trip-map-bar button:focus-visible {
+  outline-offset: 2px;
+}
+.trip-map-gps {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  min-height: 44px;
+  padding: 0.35rem 0.8rem;
+  background: #f5f8f6;
+  border-bottom: 1px solid #dce4de;
+  font-size: 0.84rem;
+  color: #40564a;
+}
+.trip-map-gps p {
+  margin: 0.15rem 0;
+}
+.trip-gps-actions {
+  flex: 0 1 auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  column-gap: 0.9rem;
+}
+.trip-map-gps > :first-child {
+  flex: 1 1 8rem;
+}
+.trip-gps-actions .map-link {
+  text-align: end;
+}
+.trip-gps-actions .trip-gps-stop {
+  color: #3f5149;
+}
+.gps-accuracy {
+  color: #174b87;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
 .map-canvas {
   position: relative;
-  block-size: clamp(330px, 64vh, 600px);
+  block-size: clamp(245px, 44svh, 380px);
   background: #edf2ef;
   border-block: 1px solid #dce4de;
 }
 .map-canvas > .map-view {
   position: absolute;
   inset: 0;
+}
+.map-view .maplibregl-ctrl-attrib-button {
+  min-height: 24px;
+  padding: 0;
+  background-position: center;
+  background-repeat: no-repeat;
 }
 .map-layer-status {
   position: absolute;
@@ -371,6 +421,19 @@
 .map-pin:active {
   cursor: grabbing;
 }
+.map-gps-dot {
+  z-index: 1;
+  width: 17px;
+  height: 17px;
+  box-sizing: border-box;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: #176bd8;
+  box-shadow:
+    0 0 0 1px #0e52a3,
+    0 1px 5px #10182055;
+  pointer-events: none;
+}
 .map-note,
 .map-attribution {
   margin: 0.55rem 0.8rem;
@@ -382,12 +445,34 @@
   margin-bottom: 0.8rem;
 }
 
+@media (max-width: 849px) {
+  .place-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .place-manual[open] {
+    grid-column: 1 / -1;
+  }
+}
+
 @media (min-width: 850px) {
+  .trip-page {
+    padding-block: clamp(1.7rem, 3.6vw, 3.3rem) 4rem;
+  }
+  .trip-page h1 {
+    margin-bottom: clamp(1.3rem, 3vw, 2.3rem);
+    font-size: clamp(2.6rem, 6vw, 4.4rem);
+  }
   .trip-layout {
+    grid-template-areas: 'controls map';
     grid-template-columns: minmax(320px, 380px) minmax(0, 1fr);
+    gap: 1.25rem;
   }
   .trip-map {
     position: sticky;
     top: 1rem;
+  }
+  .map-canvas {
+    block-size: clamp(330px, 64vh, 600px);
   }
 }

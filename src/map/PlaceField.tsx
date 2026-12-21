@@ -260,35 +260,35 @@ export function PlaceField({
             {t.address}
           </button>
         )}
+        <details className="place-manual">
+          <summary>{t.coordinates}</summary>
+          <form className="place-coordinate-form" onSubmit={manual}>
+            <label>
+              {t.latitude}
+              <input
+                name="lat"
+                inputMode="decimal"
+                autoComplete="off"
+                required
+                placeholder="18.54349"
+              />
+            </label>
+            <label>
+              {t.longitude}
+              <input
+                name="lon"
+                inputMode="decimal"
+                autoComplete="off"
+                required
+                placeholder="−72.33881"
+              />
+            </label>
+            <button type="submit" className="map-button">
+              {t.select}
+            </button>
+          </form>
+        </details>
       </div>
-      <details className="place-manual">
-        <summary>{t.coordinates}</summary>
-        <form className="place-coordinate-form" onSubmit={manual}>
-          <label>
-            {t.latitude}
-            <input
-              name="lat"
-              inputMode="decimal"
-              autoComplete="off"
-              required
-              placeholder="18.54349"
-            />
-          </label>
-          <label>
-            {t.longitude}
-            <input
-              name="lon"
-              inputMode="decimal"
-              autoComplete="off"
-              required
-              placeholder="−72.33881"
-            />
-          </label>
-          <button type="submit" className="map-button">
-            {t.select}
-          </button>
-        </form>
-      </details>
     </section>
   );
 }

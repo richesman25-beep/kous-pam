@@ -52,6 +52,12 @@ export const mapCopy = {
     gpsTimeout:
       'Le GPS met trop de temps. Réessayez ou placez le départ à la main.',
     gpsAccuracy: 'Précision GPS',
+    gpsPosition: 'Position GPS actuelle',
+    gpsConsent: 'Les boutons de position activent le suivi GPS sur cette page.',
+    gpsActive: 'Suivi GPS actif',
+    gpsStop: 'Arrêter le GPS',
+    gpsOutside:
+      'La position GPS se trouve en dehors de la zone couverte en Haïti.',
     gpsWeak:
       'Le GPS est trop imprécis pour fixer le départ. Vérifiez le point sur la carte.',
     pickFrom: 'Touchez la carte pour placer le départ.',
@@ -125,6 +131,11 @@ export const mapCopy = {
     gpsTimeout:
       'GPS la pran twòp tan. Eseye ankò oswa mete pwen depa a alamen.',
     gpsAccuracy: 'Presizyon GPS',
+    gpsPosition: 'Pozisyon GPS kounye a',
+    gpsConsent: 'Bouton pozisyon yo aktive suivi GPS la sou paj sa a.',
+    gpsActive: 'GPS la ap suiv pozisyon w',
+    gpsStop: 'Etenn GPS la',
+    gpsOutside: 'Pozisyon GPS la deyò zòn kat la kouvri ann Ayiti.',
     gpsWeak: 'GPS la pa ase presi pou mete depa a. Verifye pwen an sou kat la.',
     pickFrom: 'Manyen kat la pou mete pwen depa a.',
     pickTo: 'Manyen kat la pou mete destinasyon an.',

@@ -1,4 +1,11 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/manrope';
@@ -17,6 +24,7 @@ import {
 } from './api';
 import { mapCopy, type ErrorCode, type MapCopy } from './copy';
 import { inHaiti, type Coordinates } from './geo.mjs';
+import { gpsZoom, type GpsFix } from './gps';
 import { PlaceField } from './PlaceField';
 
 const MapCanvas = lazy(() => import('./MapCanvas'));
@@ -26,8 +34,15 @@ const names = {
 };
 type GpsStatus = keyof Pick<
   MapCopy,
-  'gpsWorking' | 'gpsDenied' | 'gpsUnavailable' | 'gpsTimeout' | 'gpsWeak'
+  | 'gpsWorking'
+  | 'gpsDenied'
+  | 'gpsUnavailable'
+  | 'gpsTimeout'
+  | 'gpsWeak'
+  | 'gpsOutside'
 >;
+type GpsIntent = 'center' | 'departure';
+type GpsWatch = { id: number | null; intent: GpsIntent | null };
 type Result =
   | { key: string; route: Route; error?: never }
   | { key: string; error: ErrorCode; route?: never };
@@ -39,21 +54,46 @@ function MapPage({ language }: { language: Language }) {
     to: null,
   });
   const [target, setTarget] = useState<Endpoint | null>(null);
-  const [focus, setFocus] = useState<{ coords: Coordinates } | null>(null);
+  const [focus, setFocus] = useState<{
+    coords: Coordinates;
+    zoom?: number;
+  } | null>(null);
   const [vehicle, setVehicle] = useState<Vehicle>('car');
   const [capability, setCapability] = useState<Capabilities | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<Result | null>(null);
   const [pointError, setPointError] = useState<ErrorCode | null>(null);
   const [gpsStatus, setGpsStatus] = useState<GpsStatus | null>(null);
-  const [accuracy, setAccuracy] = useState<number | null>(null);
+  const [gpsFix, setGpsFix] = useState<GpsFix | null>(null);
+  const [gpsActive, setGpsActive] = useState(false);
   const [showMap, setShowMap] = useState(false);
-  const gpsPending = useRef(false);
+  const gpsWatch = useRef<GpsWatch | null>(null);
   const mapSection = useRef<HTMLElement>(null);
   const from = places.from?.coords;
   const to = places.to?.coords;
   const routeKey = JSON.stringify([from, to, vehicle, attempt]);
   const current = result?.key === routeKey ? result : null;
+
+  const releaseGps = useCallback(() => {
+    const watch = gpsWatch.current;
+    gpsWatch.current = null;
+    if (watch?.id != null) navigator.geolocation.clearWatch(watch.id);
+  }, []);
+
+  const stopGps = useCallback(() => {
+    releaseGps();
+    setGpsActive(false);
+    setGpsFix(null);
+    setGpsStatus(null);
+  }, [releaseGps]);
+
+  useEffect(() => {
+    window.addEventListener('pagehide', stopGps);
+    return () => {
+      window.removeEventListener('pagehide', stopGps);
+      releaseGps();
+    };
+  }, [releaseGps, stopGps]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -111,6 +151,8 @@ function MapPage({ language }: { language: Language }) {
       setPointError('outside');
       return false;
     }
+    if (kind === 'from' && gpsWatch.current?.intent === 'departure')
+      gpsWatch.current.intent = null;
     setPlaces((previous) => ({ ...previous, [kind]: candidate }));
     setTarget(null);
     setPointError(null);
@@ -118,39 +160,60 @@ function MapPage({ language }: { language: Language }) {
     return true;
   }
 
-  function gps(asDeparture: boolean) {
-    if (gpsPending.current) return;
+  function useFix(fix: GpsFix, intent: GpsIntent) {
+    setShowMap(true);
+    setFocus({ coords: fix.coords, zoom: gpsZoom(fix.accuracy) });
+    if (intent === 'departure' && fix.accuracy <= 150)
+      choose(
+        'from',
+        { coords: fix.coords, label: t.current, source: 'gps' },
+        false,
+      );
+  }
+
+  function gps(intent: GpsIntent) {
+    setPointError(null);
+    if (gpsFix && gpsWatch.current) {
+      useFix(gpsFix, intent);
+      return;
+    }
+    if (gpsWatch.current) {
+      gpsWatch.current.intent = intent;
+      return;
+    }
     if (!navigator.geolocation) {
       setGpsStatus('gpsUnavailable');
       return;
     }
-    gpsPending.current = true;
+    const watch: GpsWatch = { id: null, intent };
+    gpsWatch.current = watch;
+    setGpsActive(true);
     setGpsStatus('gpsWorking');
-    setPointError(null);
-    navigator.geolocation.getCurrentPosition(
+    watch.id = navigator.geolocation.watchPosition(
       ({ coords }) => {
-        gpsPending.current = false;
+        if (gpsWatch.current !== watch) return;
         const location: Coordinates = [coords.longitude, coords.latitude];
-        setAccuracy(Math.ceil(coords.accuracy));
-        setGpsStatus(null);
         if (!inHaiti(location)) {
-          setPointError('outside');
+          setGpsFix(null);
+          setGpsStatus('gpsOutside');
           return;
         }
-        setFocus({ coords: location });
-        if (!Number.isFinite(coords.accuracy) || coords.accuracy > 150) {
-          setGpsStatus('gpsWeak');
+        if (!Number.isFinite(coords.accuracy) || coords.accuracy <= 0) {
+          setGpsFix(null);
+          setGpsStatus('gpsUnavailable');
           return;
         }
-        if (asDeparture)
-          choose(
-            'from',
-            { coords: location, label: t.current, source: 'gps' },
-            true,
-          );
+        const fix = { coords: location, accuracy: coords.accuracy };
+        setGpsFix(fix);
+        setGpsStatus(fix.accuracy > 150 ? 'gpsWeak' : null);
+        const requested = watch.intent;
+        watch.intent = null;
+        if (requested) useFix(fix, requested);
       },
       (error) => {
-        gpsPending.current = false;
+        if (gpsWatch.current !== watch) return;
+        setGpsFix(null);
+        if (error.code === 1) stopGps();
         setGpsStatus(
           error.code === 1
             ? 'gpsDenied'
@@ -158,7 +221,6 @@ function MapPage({ language }: { language: Language }) {
               ? 'gpsTimeout'
               : 'gpsUnavailable',
         );
-        setAccuracy(null);
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
     );
@@ -224,6 +286,110 @@ function MapPage({ language }: { language: Language }) {
       <main id="contenu" tabIndex={-1} className="shell trip-page">
         <h1>{t.title}</h1>
         <div className="trip-layout">
+          <section
+            className="trip-map"
+            aria-label={t.map}
+            tabIndex={-1}
+            ref={mapSection}
+          >
+            <div className="trip-map-bar">
+              <span>
+                {target
+                  ? target === 'from'
+                    ? t.pickFrom
+                    : t.pickTo
+                  : language === 'fr'
+                    ? 'Haïti'
+                    : 'Ayiti'}
+              </span>
+              <button
+                type="button"
+                className="map-button"
+                aria-describedby="trip-gps-help"
+                onClick={() => gps('center')}
+              >
+                {t.center}
+              </button>
+            </div>
+            <Suspense
+              fallback={
+                <div className="map-canvas map-layer-status" role="status">
+                  {t.mapLoading}
+                </div>
+              }
+            >
+              {showMap ? (
+                <MapCanvas
+                  copy={t}
+                  places={places}
+                  target={target}
+                  focus={focus}
+                  gpsFix={gpsFix}
+                  route={current?.route ?? null}
+                  setPoint={(kind, coords) =>
+                    choose(
+                      kind,
+                      { coords, label: t.manual, source: 'manual' },
+                      false,
+                    )
+                  }
+                />
+              ) : (
+                <div className="map-canvas" aria-hidden="true" />
+              )}
+            </Suspense>
+            <div className="trip-map-gps">
+              <div>
+                <p id="trip-gps-help">
+                  {gpsActive ? t.gpsActive : t.gpsConsent}
+                </p>
+                {gpsFix && (
+                  <p className="gps-accuracy">
+                    {t.gpsAccuracy} ±{Math.ceil(gpsFix.accuracy)} m
+                  </p>
+                )}
+                {gpsStatus && (
+                  <p role="status" className="map-feedback">
+                    {t[gpsStatus]}
+                  </p>
+                )}
+              </div>
+              <div className="trip-gps-actions">
+                <button
+                  type="button"
+                  className="map-link"
+                  aria-describedby="trip-gps-help"
+                  onClick={() => gps('departure')}
+                >
+                  {t.useGps}
+                </button>
+                {gpsActive && (
+                  <button
+                    type="button"
+                    className="map-link trip-gps-stop"
+                    onClick={stopGps}
+                  >
+                    {t.gpsStop}
+                  </button>
+                )}
+              </div>
+            </div>
+            <p className="map-note">{t.note}</p>
+            <p className="map-attribution">
+              {t.provider} · <a href="https://openfreemap.org/">OpenFreeMap</a>{' '}
+              · <a href="https://openmaptiles.org/">OpenMapTiles</a> ·{' '}
+              <a href="https://www.openstreetmap.org/copyright">
+                © OpenStreetMap
+              </a>{' '}
+              · <a href="https://www.geonames.org/">GeoNames</a>
+              {capability?.geocoding && (
+                <>
+                  {' '}
+                  · <a href="https://www.geoapify.com/">Geoapify</a>
+                </>
+              )}
+            </p>
+          </section>
           <div className="trip-controls">
             <fieldset className="trip-modes">
               <legend>{t.mode}</legend>
@@ -244,26 +410,6 @@ function MapPage({ language }: { language: Language }) {
             {capability && !capability.moto && (
               <p className="map-feedback">{t.motoOff}</p>
             )}
-            <div className="trip-gps">
-              <button
-                type="button"
-                className="map-link"
-                disabled={gpsStatus === 'gpsWorking'}
-                onClick={() => gps(true)}
-              >
-                {t.useGps}
-              </button>
-              {gpsStatus && (
-                <p role="status" className="map-feedback">
-                  {t[gpsStatus]}
-                </p>
-              )}
-              {accuracy !== null && (
-                <p className="map-feedback">
-                  {t.gpsAccuracy} ±{accuracy} m
-                </p>
-              )}
-            </div>
             {(['from', 'to'] as const).map((kind) => (
               <PlaceField
                 key={kind}
@@ -324,73 +470,6 @@ function MapPage({ language }: { language: Language }) {
               </section>
             )}
           </div>
-          <section
-            className="trip-map"
-            aria-label={t.map}
-            tabIndex={-1}
-            ref={mapSection}
-          >
-            <div className="trip-map-bar">
-              <span>
-                {target
-                  ? target === 'from'
-                    ? t.pickFrom
-                    : t.pickTo
-                  : language === 'fr'
-                    ? 'Haïti'
-                    : 'Ayiti'}
-              </span>
-              <button
-                type="button"
-                className="map-button"
-                disabled={gpsStatus === 'gpsWorking'}
-                onClick={() => gps(false)}
-              >
-                {t.center}
-              </button>
-            </div>
-            <Suspense
-              fallback={
-                <div className="map-canvas map-layer-status" role="status">
-                  {t.mapLoading}
-                </div>
-              }
-            >
-              {showMap ? (
-                <MapCanvas
-                  copy={t}
-                  places={places}
-                  target={target}
-                  focus={focus}
-                  route={current?.route ?? null}
-                  setPoint={(kind, coords) =>
-                    choose(
-                      kind,
-                      { coords, label: t.manual, source: 'manual' },
-                      false,
-                    )
-                  }
-                />
-              ) : (
-                <div className="map-canvas" aria-hidden="true" />
-              )}
-            </Suspense>
-            <p className="map-note">{t.note}</p>
-            <p className="map-attribution">
-              {t.provider} · <a href="https://openfreemap.org/">OpenFreeMap</a>{' '}
-              · <a href="https://openmaptiles.org/">OpenMapTiles</a> ·{' '}
-              <a href="https://www.openstreetmap.org/copyright">
-                © OpenStreetMap
-              </a>{' '}
-              · <a href="https://www.geonames.org/">GeoNames</a>
-              {capability?.geocoding && (
-                <>
-                  {' '}
-                  · <a href="https://www.geoapify.com/">Geoapify</a>
-                </>
-              )}
-            </p>
-          </section>
         </div>
       </main>
     </>

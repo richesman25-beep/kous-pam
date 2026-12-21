@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { handleMaps } from '../../server/maps.mjs';
 import { inHaiti, proximity } from '../../src/map/geo.mjs';
+import { accuracyRing, gpsZoom } from '../../src/map/gps.ts';
 
 const { Request, Response, DOMException } = globalThis;
 
@@ -63,6 +64,23 @@ const request = (data, origin = site) =>
     body: JSON.stringify(data),
   });
 const route = { action: 'route', from: a, to: c, mode: 'car' };
+
+test('the GPS uncertainty ring keeps the browser radius and the focus zoom adapts to accuracy', () => {
+  for (const accuracy of [5, 24, 150, 520]) {
+    const ring = accuracyRing({ coords: [-73.74948, 18.19199], accuracy });
+    assert.deepEqual(ring[0], ring.at(-1));
+    assert.equal(ring.length, 65);
+    assert.ok(
+      ring.every(
+        (vertex) =>
+          Math.abs(proximity([-73.74948, 18.19199], vertex) - accuracy) < 0.01,
+      ),
+    );
+  }
+  assert.equal(gpsZoom(5), 18);
+  assert.ok(gpsZoom(24) >= 16 && gpsZoom(24) < 18);
+  assert.ok(gpsZoom(520) < 16);
+});
 
 test('the country boundary includes Cap-Haïtien’s coastal points and excludes the Dominican Republic', () => {
   assert.equal(inHaiti([-72.19815, 19.75938]), true);
