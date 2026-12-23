@@ -1,5 +1,48 @@
 import { expect, test } from '@playwright/test';
 
+test('header links open the intended account form and a chauffeur can switch languages', async ({
+  page,
+}) => {
+  await page.route('**/api/compte', (route) =>
+    route.fulfill({ status: 401, json: { error: 'session' } }),
+  );
+  await page.goto('/fr/');
+  const header = page.getByRole('banner');
+  await expect(
+    header.getByRole('link', { name: 'Se connecter', exact: true }),
+  ).toBeVisible();
+  await expect(
+    header.getByRole('link', { name: 'S’inscrire', exact: true }),
+  ).toBeVisible();
+  await header.getByRole('link', { name: 'S’inscrire', exact: true }).click();
+  await expect(page).toHaveURL(/mode=signup/);
+  await expect(page.getByLabel('Mot de passe')).toHaveAttribute(
+    'autocomplete',
+    'new-password',
+  );
+  await page.goto('/fr/a-propos/');
+  await header.getByRole('link', { name: 'Se connecter', exact: true }).click();
+  await expect(page.getByLabel('Mot de passe')).toHaveAttribute(
+    'autocomplete',
+    'current-password',
+  );
+  await page.goto('/fr/');
+  await page
+    .getByRole('link', { name: 'Accéder au parcours chauffeur' })
+    .click();
+  await expect(
+    page.getByRole('heading', { name: 'Devenir chauffeur' }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Se connecter' }).click();
+  await page.getByRole('link', { name: 'Kreyòl ayisyen' }).click();
+  await expect(page).toHaveURL(/\/ht\/compte\/\?mode=login&parcours=chauffeur/);
+  await expect(page.getByRole('heading', { name: 'Vin chofè' })).toBeVisible();
+  await expect(page.getByLabel('Modpas')).toHaveAttribute(
+    'autocomplete',
+    'current-password',
+  );
+});
+
 test('public account forms stay bilingual, noindexed and free of ad requests', async ({
   page,
 }) => {
@@ -97,6 +140,9 @@ test('a passenger can save a private profile and record driver interest without 
   await expect(
     page.getByRole('heading', { name: 'Espace passager' }),
   ).toBeVisible();
+  await expect(
+    page.getByRole('link', { name: 'Accéder à l’administration' }),
+  ).toHaveCount(0);
   await page.getByRole('textbox', { name: 'Nom affiché' }).fill('Nouveau nom');
   await page.getByRole('textbox', { name: 'Téléphone' }).fill('+50900000000');
   await page.getByRole('button', { name: 'Enregistrer le profil' }).click();
@@ -112,6 +158,54 @@ test('a passenger can save a private profile and record driver interest without 
   await expect(
     page.getByRole('button', { name: 'Se connecter' }),
   ).toBeVisible();
+});
+
+test('a chauffeur sees the chauffeur space after login and no administrative action', async ({
+  page,
+}) => {
+  let authenticated = false;
+  await page.route('**/api/compte', (route) => {
+    const { action } = route.request().postDataJSON();
+    if (action === 'login') {
+      authenticated = true;
+      return route.fulfill({ json: { ok: true } });
+    }
+    expect(action).toBe('profile');
+    return route.fulfill(
+      authenticated
+        ? {
+            json: {
+              email: 'chauffeur@example.test',
+              profile: {
+                display_name: 'Chofè',
+                role: 'driver',
+                language: 'ht',
+                phone: null,
+                driver_requested: true,
+              },
+              mfa: {
+                aal2: true,
+                adminReady: false,
+                factors: [],
+                pendingFactorId: null,
+              },
+            },
+          }
+        : { status: 401, json: { error: 'session' } },
+    );
+  });
+  await page.goto('/ht/compte/?mode=login');
+  await page.getByLabel('Adrès imel').fill('chauffeur@example.test');
+  await page.getByLabel('Modpas').fill('fixture-password-long');
+  await page.getByRole('button', { name: 'Konekte' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Espas chofè' }),
+  ).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Kat ak trajè' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Vin chofè' })).toHaveCount(0);
+  await expect(
+    page.getByRole('link', { name: 'Antre nan administrasyon an' }),
+  ).toHaveCount(0);
 });
 
 test('password-only administration stays hidden until an approved MFA session is returned', async ({
@@ -159,6 +253,9 @@ test('password-only administration stays hidden until an approved MFA session is
   await expect(
     page.getByRole('button', { name: 'Voir les utilisateurs' }),
   ).toHaveCount(0);
+  await expect(
+    page.getByRole('link', { name: 'Accéder à l’administration' }),
+  ).toHaveCount(0);
   await page.getByLabel('Code à six chiffres').fill('654321');
   await page.getByRole('button', { name: 'Vérifier le code' }).click();
   await expect(page.getByRole('alert')).toContainText(
@@ -169,6 +266,8 @@ test('password-only administration stays hidden until an approved MFA session is
   await expect(
     page.getByRole('heading', { name: 'Administration' }),
   ).toBeVisible();
+  await page.getByRole('link', { name: 'Accéder à l’administration' }).click();
+  await expect(page).toHaveURL(/#administration$/);
   await page.getByRole('button', { name: 'Voir les utilisateurs' }).click();
   await expect(page.getByText('Aucun compte à afficher.')).toBeVisible();
 });

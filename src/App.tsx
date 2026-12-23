@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
 import { ActionLink } from './components/ActionLink';
+import { AccountActions } from './components/AccountActions';
+import { accountHref } from './account/entry';
 import { content, type Language } from './content';
 
 function Brand({ language }: { language: Language }) {
@@ -88,6 +90,7 @@ export function App({ language }: { language: Language }) {
               {copy.help}
             </a>
           </nav>
+          <AccountActions language={language} separateDriver />
         </div>
       </header>
       <main id="accueil" tabIndex={-1}>
@@ -168,7 +171,12 @@ export function App({ language }: { language: Language }) {
         <section className="shell section driver" id="chauffeur" tabIndex={-1}>
           <div className="driver-panel">
             <h2>{copy.driverTitle}</h2>
-            <p>{copy.driverDetail}</p>
+            <div>
+              <p>{copy.driverDetail}</p>
+              <ActionLink href={accountHref(language, { driver: true })}>
+                {copy.driverContinue}
+              </ActionLink>
+            </div>
           </div>
         </section>
 
@@ -191,6 +199,9 @@ export function App({ language }: { language: Language }) {
             <a href={`/${language}/a-propos/`}>{copy.about}</a>
             <a href={`/${language}/contact/`}>{copy.contact}</a>
             <a href={`/${language}/compte/`}>{copy.account}</a>
+            <a href={`/${language}/carte/`}>
+              {language === 'fr' ? 'Carte et itinéraires' : 'Kat ak trajè'}
+            </a>
             <a href={`/${language}/aide/`}>{copy.help}</a>
             <a href={`/${language}/magazine/`}>Magazine</a>
           </nav>

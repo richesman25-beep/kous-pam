@@ -50,6 +50,24 @@
   flex-wrap: wrap;
   gap: 0.65rem;
 }
+.account-overview {
+  margin-block: 1rem;
+  padding: clamp(0.9rem, 4vw, 1.35rem);
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--green);
+  border-radius: var(--radius);
+}
+.account-overview p {
+  margin: 0 0 0.8rem;
+}
+.account-driver p,
+.account-driver-intro {
+  color: var(--muted);
+}
+.account-panel[id] {
+  scroll-margin-block-start: 1rem;
+}
 .account-secondary {
   border-color: var(--green-ink);
   background: transparent;

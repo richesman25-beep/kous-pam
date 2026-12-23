@@ -9,6 +9,7 @@ export default defineConfig(({ isSsrBuild }) => ({
           input: {
             index: resolve('index.html'),
             account: resolve('account.html'),
+            carte: resolve('carte.html'),
           },
         },
       },

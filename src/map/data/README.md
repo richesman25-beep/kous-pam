@@ -1,0 +1,6 @@
+# Sources de données cartographiques
+
+- `haiti.json` contient les coordonnées indépendantes du contour `geoBoundaries-HTI-ADM0_simplified.geojson` de geoBoundaries gbOpen, fondé sur OpenStreetMap et Wambacher. Les coordonnées sont arrondies à cinq décimales et le GeoJSON est réduit à ses anneaux. Cette extraction reste disponible sous ODbL 1.0. [Source et licence](https://www.geoboundaries.org/api/current/gbOpen/HTI/ADM0/) · [© contributeurs OpenStreetMap](https://www.openstreetmap.org/copyright)
+- `places.json` contient l’extraction et le classement de 11 047 localités et points de repère issus de `HT.zip` de GeoNames. Les colonnes sont le nom, la longitude, la latitude, le code départemental et, le cas échéant, un alias. Les données sont distribuées sous CC BY 4.0. [Archive source](https://download.geonames.org/export/dump/HT.zip) · [Licence GeoNames](https://www.geonames.org/about.html)
+
+Pour actualiser les deux extraits, télécharger les sources officielles, exécuter `python3 scripts/map-data.py chemin/geoBoundaries-HTI-ADM0_simplified.geojson chemin/HT.zip`, formater les fichiers JSON, puis relancer les tests de frontière et de couverture. Vérifier les attributions si une source change.

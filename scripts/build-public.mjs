@@ -2,7 +2,7 @@ import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import process from 'node:process';
 import { URL } from 'node:url';
 import { dirname } from 'node:path';
-import { renderHome } from '../.prerender/prerender.js';
+import { renderAccountActions, renderHome } from '../.prerender/prerender.js';
 import { categories, errors, pages } from './public-content.mjs';
 
 const configuredUrl = new URL(
@@ -113,7 +113,7 @@ function layout(language, path, body) {
 <nav class="languages" aria-label="${text.languages}">
 <a href="${route('fr', path)}" lang="fr" hreflang="fr" aria-label="FR — Français"${language === 'fr' ? ' aria-current="page"' : ''}>FR</a>
 <a href="${route('ht', path)}" lang="ht" hreflang="ht" aria-label="HT — Kreyòl ayisyen"${language === 'ht' ? ' aria-current="page"' : ''}>HT</a>
-</nav></div></header>
+</nav>${renderAccountActions(language)}</div></header>
 <main class="shell section public-document" id="contenu" tabindex="-1">${body}</main>
 <footer><nav class="shell section footer-navigation" aria-label="${text.nav}">
 ${link('', text.home)} ${link('a-propos', text.about)} ${link('contact', text.contact)}
@@ -262,3 +262,19 @@ for (const language of languages) {
   );
 }
 await unlink('dist/account.html');
+
+const mapTemplate = await readFile('dist/carte.html', 'utf8');
+for (const language of languages) {
+  await write(
+    `dist/${language}/carte/index.html`,
+    mapTemplate
+      .replace('lang="fr"', `lang="${language}"`)
+      .replace(
+        'Carte et itinéraires · KousPam',
+        language === 'ht'
+          ? 'Kat ak trajè · KousPam'
+          : 'Carte et itinéraires · KousPam',
+      ),
+  );
+}
+await unlink('dist/carte.html');

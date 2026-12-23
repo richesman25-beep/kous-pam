@@ -5,3 +5,6 @@ dist/
 playwright-report/
 test-results/
 .prerender/
+/map-state/
+/map-data/
+__pycache__/

@@ -12,11 +12,12 @@ import '@fontsource-variable/manrope';
 import '../styles.css';
 import './styles.css';
 import { copy } from './copy';
+import { accountHref } from './entry';
+import type { Language } from '../content';
 
 const TotpQr = lazy(() =>
   import('./TotpQr').then((module) => ({ default: module.TotpQr })),
 );
-import type { Language } from '../content';
 
 type Role = 'passenger' | 'driver' | 'admin';
 type Profile = {
@@ -83,11 +84,24 @@ const initialMode = locationParams.get('mode');
 const linkMode =
   initialMode === 'email' || initialMode === 'recovery' ? initialMode : null;
 const code = linkMode ? locationParams.get('code') : null;
+const entryParams = new URLSearchParams(location.search);
+const driverEntry = entryParams.get('parcours') === 'chauffeur';
+const entryMode = entryParams.get('mode');
 if (linkMode) history.replaceState(null, '', location.pathname);
 
 function AccountPage({ language }: { language: Language }) {
   const t = copy[language];
-  const [mode, setMode] = useState<Mode>(code && linkMode ? linkMode : 'login');
+  const [mode, setMode] = useState<Mode>(
+    code && linkMode
+      ? linkMode
+      : entryMode === 'login' ||
+          entryMode === 'recover' ||
+          entryMode === 'signup'
+        ? entryMode
+        : driverEntry
+          ? 'signup'
+          : 'login',
+  );
   const [account, setAccount] = useState<Account | null>(null);
   const [initializing, setInitializing] = useState(!code);
   const [busy, setBusy] = useState(false);
@@ -241,8 +255,9 @@ function AccountPage({ language }: { language: Language }) {
 
   const profile = account?.profile;
   const mfa = account?.mfa;
-  const adminLocked =
-    profile?.role === 'admin' && (!mfa?.aal2 || !mfa.adminReady);
+  const adminAuthorized =
+    profile?.role === 'admin' && mfa?.aal2 === true && mfa.adminReady === true;
+  const adminLocked = profile?.role === 'admin' && !adminAuthorized;
   const factors = mfa?.factors ?? [];
   const pendingFactorId = mfa?.pendingFactorId;
   const showVerify =
@@ -328,6 +343,11 @@ function AccountPage({ language }: { language: Language }) {
     </>
   );
   const confirmation = mode === 'email' || mode === 'recovery';
+  const languageHref = (next: Language) =>
+    accountHref(
+      next,
+      !profile && !confirmation ? { mode, driver: driverEntry } : {},
+    );
   const submitLabel =
     mode === 'email' ? t.verify : mode === 'recovery' ? t.change : t[mode];
   return (
@@ -345,7 +365,7 @@ function AccountPage({ language }: { language: Language }) {
           {!confirmation && (
             <nav className="languages" aria-label={t.language}>
               <a
-                href="/fr/compte/"
+                href={languageHref('fr')}
                 lang="fr"
                 aria-label="FR — Français"
                 aria-current={language === 'fr' ? 'page' : undefined}
@@ -353,7 +373,7 @@ function AccountPage({ language }: { language: Language }) {
                 FR
               </a>
               <a
-                href="/ht/compte/"
+                href={languageHref('ht')}
                 lang="ht"
                 aria-label="HT — Kreyòl ayisyen"
                 aria-current={language === 'ht' ? 'page' : undefined}
@@ -369,7 +389,13 @@ function AccountPage({ language }: { language: Language }) {
           {t.home}
         </a>
         <h1 tabIndex={-1} ref={heading}>
-          {adminLocked ? t.mfaAdminLocked : profile ? t[profile.role] : t.title}
+          {adminLocked
+            ? t.mfaAdminLocked
+            : profile
+              ? t[profile.role]
+              : driverEntry && !confirmation
+                ? t.driverTitle
+                : t.title}
         </h1>
         {error && (
           <p className="account-error" role="alert">
@@ -386,6 +412,62 @@ function AccountPage({ language }: { language: Language }) {
         ) : profile ? (
           <>
             <p>{account?.email}</p>
+            {!adminLocked && (
+              <div className="account-overview">
+                <p>
+                  {profile.role === 'driver'
+                    ? t.driverIntro
+                    : adminAuthorized
+                      ? t.adminIntro
+                      : t.passengerIntro}
+                </p>
+                <nav className="account-options" aria-label={t.spaceActions}>
+                  {adminAuthorized ? (
+                    <a
+                      href="#administration"
+                      className="action action--primary"
+                    >
+                      {t.adminAccess}
+                    </a>
+                  ) : (
+                    <a
+                      href={`/${language}/carte/`}
+                      className="action account-secondary"
+                    >
+                      {t.map}
+                    </a>
+                  )}
+                  <a href="#profil" className="action account-secondary">
+                    {t.profile}
+                  </a>
+                </nav>
+              </div>
+            )}
+            {profile.role === 'passenger' && (
+              <section className="account-panel account-driver">
+                <h2>{t.driverTitle}</h2>
+                <p>
+                  {profile.driver_requested
+                    ? t.driverPending
+                    : t.driverIntroRequest}
+                </p>
+                {!profile.driver_requested && (
+                  <button
+                    className="action account-secondary"
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      void perform(async () => {
+                        await accountApi({ action: 'driver' });
+                        await refresh();
+                      })
+                    }
+                  >
+                    {t.driverRequest}
+                  </button>
+                )}
+              </section>
+            )}
             {mfa &&
               (adminLocked ? (
                 <section className="account-panel" aria-label={t.mfa}>
@@ -400,88 +482,69 @@ function AccountPage({ language }: { language: Language }) {
                   {factorPanel}
                 </details>
               ))}
-            <form className="account-form" onSubmit={save}>
-              <label>
-                {t.name}
-                <input
-                  name="name"
-                  defaultValue={profile.display_name}
-                  maxLength={80}
-                  required
-                  autoComplete="nickname"
-                />
-              </label>
-              <label>
-                {t.phone}
-                <input
-                  name="phone"
-                  type="tel"
-                  autoComplete="tel"
-                  maxLength={22}
-                  placeholder="+509"
-                  defaultValue={profile.phone ?? ''}
-                />
-                <small>{t.phoneHint}</small>
-              </label>
-              <label>
-                {t.language}
-                <select name="language" defaultValue={profile.language}>
-                  <option value="fr">Français</option>
-                  <option value="ht">Kreyòl ayisyen</option>
-                </select>
-              </label>
-              <button className="action action--primary" disabled={busy}>
-                {t.save}
-              </button>
-            </form>
-            {!adminLocked && (
-              <section className="account-panel">
-                {profile.role === 'admin' ? (
-                  <>
-                    <h2>{t.users}</h2>
-                    {users?.length === 0 && <p>{t.empty}</p>}
-                    {Boolean(users?.length) && (
-                      <ul>
-                        {users?.map((user) => (
-                          <li key={user.user_id}>
-                            {user.display_name || user.user_id} · {t[user.role]}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    {(!users || more) && (
-                      <button
-                        type="button"
-                        className="action account-secondary"
-                        disabled={busy}
-                        onClick={listUsers}
-                      >
-                        {users ? t.next : t.users}
-                      </button>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <p>{t.future}</p>
-                    {profile.driver_requested &&
-                      profile.role === 'passenger' && <p>{t.driverPending}</p>}
-                    {profile.role === 'passenger' &&
-                      !profile.driver_requested && (
-                        <button
-                          className="action account-secondary"
-                          type="button"
-                          disabled={busy}
-                          onClick={() =>
-                            void perform(async () => {
-                              await accountApi({ action: 'driver' });
-                              await refresh();
-                            })
-                          }
-                        >
-                          {t.driverRequest}
-                        </button>
-                      )}
-                  </>
+            <section id="profil" className="account-panel" tabIndex={-1}>
+              <h2>{t.profile}</h2>
+              <form className="account-form" onSubmit={save}>
+                <label>
+                  {t.name}
+                  <input
+                    name="name"
+                    defaultValue={profile.display_name}
+                    maxLength={80}
+                    required
+                    autoComplete="nickname"
+                  />
+                </label>
+                <label>
+                  {t.phone}
+                  <input
+                    name="phone"
+                    type="tel"
+                    autoComplete="tel"
+                    maxLength={22}
+                    placeholder="+509"
+                    defaultValue={profile.phone ?? ''}
+                  />
+                  <small>{t.phoneHint}</small>
+                </label>
+                <label>
+                  {t.language}
+                  <select name="language" defaultValue={profile.language}>
+                    <option value="fr">Français</option>
+                    <option value="ht">Kreyòl ayisyen</option>
+                  </select>
+                </label>
+                <button className="action action--primary" disabled={busy}>
+                  {t.save}
+                </button>
+              </form>
+            </section>
+            {adminAuthorized && (
+              <section
+                id="administration"
+                className="account-panel"
+                tabIndex={-1}
+              >
+                <h2>{t.usersTitle}</h2>
+                {users?.length === 0 && <p>{t.empty}</p>}
+                {Boolean(users?.length) && (
+                  <ul>
+                    {users?.map((user) => (
+                      <li key={user.user_id}>
+                        {user.display_name || user.user_id} · {t[user.role]}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {(!users || more) && (
+                  <button
+                    type="button"
+                    className="action account-secondary"
+                    disabled={busy}
+                    onClick={listUsers}
+                  >
+                    {users ? t.next : t.users}
+                  </button>
                 )}
               </section>
             )}
@@ -504,6 +567,9 @@ function AccountPage({ language }: { language: Language }) {
           </>
         ) : (
           <>
+            {driverEntry && !confirmation && (
+              <p className="account-driver-intro">{t.driverGuest}</p>
+            )}
             <form className="account-form" key={mode} onSubmit={submit}>
               {!confirmation && (
                 <label>
